@@ -13,7 +13,6 @@ export const keyframes = ref<Keyframe[]>([])
 export const playback = reactive({
   playing: false,
   timeSec: 0,
-  rate: 1,
 })
 
 export const duration = computed(() => keyframes.value[keyframes.value.length - 1]?.t ?? 0)
@@ -68,6 +67,28 @@ export function removeKeyframe(id: number) {
   keyframes.value = keyframes.value.filter((k) => k.id !== id)
 }
 
+/** Re-capture the current map camera into an existing keyframe (undoable). */
+export function updateKeyframe(id: number) {
+  const cam = captureCamera()
+  const kf = keyframes.value.find((k) => k.id === id)
+  if (!cam || !kf) return
+  pushHistory()
+  Object.assign(kf, cam)
+}
+
+/** Snapshot history once before a retime drag; moveKeyframe then mutates freely. */
+export function beginKeyframeDrag() {
+  pushHistory()
+}
+
+/** Retime a keyframe to `t` seconds (list stays sorted for cameraAt). */
+export function moveKeyframe(id: number, t: number) {
+  const kf = keyframes.value.find((k) => k.id === id)
+  if (!kf) return
+  kf.t = Math.max(0, t)
+  keyframes.value.sort((a, b) => a.t - b.t)
+}
+
 /** Seek the playhead to a keyframe and fly the camera to it. */
 export function goToKeyframe(kf: Keyframe) {
   playback.playing = false
@@ -81,6 +102,9 @@ let initializedFor: string | null = null
 /** Keyframe generation density: 0.5 = sparse/calm camera, 1.5 = dense/detailed. */
 export const density = ref(1)
 
+/** Target video length in seconds; null = real time (the 16 m/s marker pace). */
+export const videoSec = ref<number | null>(null)
+
 /** Fill the timeline for the chosen preset (once per preset+track — edits
  * survive navigating back and forth). `manual` starts empty. */
 export function initTimeline(presetKey: string) {
@@ -92,6 +116,37 @@ export function initTimeline(presetKey: string) {
   nextId += keyframes.value.length
   undoStack.value = []
   redoStack.value = []
+  playback.playing = false
+  playback.timeSec = 0
+}
+
+/** Persistable view of the timeline (usePersistence autosaves this). */
+export function timelineSnapshot() {
+  return { key: initializedFor, keyframes: keyframes.value.map((k) => ({ ...k })), density: density.value, videoSec: videoSec.value }
+}
+
+/** Rebuild the timeline from a persisted project (usePersistence, on startup).
+ * A null key means the editor was never opened — initTimeline still generates. */
+export function hydrateTimeline(snap: { key: string | null; keyframes: Keyframe[]; density: number; videoSec: number | null }) {
+  initializedFor = snap.key
+  keyframes.value = snap.keyframes.map((k) => ({ ...k }))
+  density.value = snap.density
+  videoSec.value = snap.videoSec ?? null
+  nextId = snap.keyframes.reduce((max, k) => Math.max(max, k.id + 1), nextId)
+  undoStack.value = []
+  redoStack.value = []
+  playback.playing = false
+  playback.timeSec = 0
+}
+
+/** Wipe the timeline entirely (project deleted). */
+export function resetTimeline() {
+  initializedFor = null
+  keyframes.value = []
+  undoStack.value = []
+  redoStack.value = []
+  density.value = 1
+  videoSec.value = null
   playback.playing = false
   playback.timeSec = 0
 }
@@ -121,6 +176,10 @@ export const timelineSec = computed(() => Math.max(60, routeDurationSec.value, d
 
 // Playback runs past the last keyframe until the marker finishes the route.
 export const playEnd = computed(() => Math.max(duration.value, routeDurationSec.value))
+
+// Clock multiplier that compresses the whole timeline into `videoSec` (camera
+// and marker together). Derived, so it re-fits when keyframes move the end.
+export const playbackRate = computed(() => (videoSec.value ? playEnd.value / videoSec.value : 1))
 
 export function routePointAt(progress: number): [number, number] | null {
   const pts = resampled.value

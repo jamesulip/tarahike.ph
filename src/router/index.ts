@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router"
 import { track } from "@/composables/useRoute"
+import { restored } from "@/composables/usePersistence"
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -10,7 +11,9 @@ export const router = createRouter({
   ],
 })
 
-// Preview/editor need a loaded track; bounce to upload otherwise (deep link / refresh).
-router.beforeEach((to) => {
+// Preview/editor need a loaded track. Wait for the IndexedDB restore first so a
+// refresh keeps the saved project; bounce to upload only if there's still none.
+router.beforeEach(async (to) => {
+  await restored
   if (to.name !== "upload" && !track.value) return { name: "upload" }
 })

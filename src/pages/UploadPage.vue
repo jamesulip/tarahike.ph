@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
 import { useRouter } from "vue-router"
-import { ArrowRight, Image as ImageIcon, Mountain, Route, Video } from "@lucide/vue"
+import { ArrowRight, Image as ImageIcon, Mountain, Route, Video, X } from "@lucide/vue"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dropzone } from "@/components/ui/dropzone"
@@ -9,7 +9,7 @@ import { PresetChip } from "@/components/ui/preset-chip"
 import { trackStats } from "@/lib/gpx"
 import { CAMERA_PRESETS } from "@/lib/presets"
 import { PRESET_ICON } from "@/lib/presetIcons"
-import { addMedia, gpxError, importGpx, media, resetRoute, track } from "@/composables/useRoute"
+import { addMedia, gpxError, importGpx, media, mediaUrl, removeMedia, resetRoute, track } from "@/composables/useRoute"
 
 const router = useRouter()
 const dragging = ref(false)
@@ -133,17 +133,26 @@ function goPreview() {
         </div>
 
         <div v-if="media.length" class="mt-2.5">
-          <div v-for="m in media" :key="m.id" class="flex items-center gap-2.5 py-1.5">
-            <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-              <Video v-if="m.kind === 'video'" :size="16" />
+          <div v-for="m in media" :key="m.id" class="group flex items-center gap-2.5 py-1.5">
+            <div class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
+              <img v-if="m.kind === 'photo' && mediaUrl(m.id)" :src="mediaUrl(m.id)" alt="" class="size-full object-cover">
+              <video v-else-if="m.kind === 'video' && mediaUrl(m.id)" :src="mediaUrl(m.id)" muted playsinline preload="metadata" class="size-full object-cover" />
+              <Video v-else-if="m.kind === 'video'" :size="16" />
               <ImageIcon v-else :size="16" />
             </div>
             <div class="min-w-0 flex-1">
               <div class="truncate text-[12px] font-semibold text-foreground">{{ m.name }}</div>
               <div class="text-[11px]" :class="m.distanceM !== null ? 'text-primary' : 'text-muted-foreground'">
-                {{ m.distanceM !== null ? km(m.distanceM) : "couldn't place — no timestamp" }}
+                {{ m.distanceM !== null ? km(m.distanceM) : "couldn't place — set it in the editor" }}
               </div>
             </div>
+            <button
+              class="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              :aria-label="`Remove ${m.name}`"
+              @click="removeMedia(m.id)"
+            >
+              <X :size="14" />
+            </button>
           </div>
         </div>
 

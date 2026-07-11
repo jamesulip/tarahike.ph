@@ -10,15 +10,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-tarahike.ph turns a hiker's GPX track (plus optional photos/videos) into a cinematic Mapbox flyover video. Mobile-first Vue 3 SPA, 4-screen flow: **Upload (`/`) → Preview (`/preview`) → Keyframe editor (`/editor`) → Export (not built)**. Routes are lazy-loaded in `src/router/index.ts`; a global guard bounces any non-upload route back to `/` when no track is loaded. `public/ridge_loop.gpx` is the bundled sample route.
+tarahike.ph turns a hiker's GPX track (plus optional photos/videos) into a cinematic Mapbox flyover video. Mobile-first Vue 3 SPA, 4-screen flow: **Upload (`/`) → Preview (`/preview`) → Keyframe editor (`/editor`) → Export (not built)**. Routes are lazy-loaded in `src/router/index.ts`; a global guard awaits the IndexedDB restore (`usePersistence`'s `restored` promise), then bounces any non-upload route back to `/` when no track is loaded. `public/ridge_loop.gpx` is the bundled sample route.
 
 ## Architecture
 
 - **Stack:** Vue 3 `<script setup>` SFCs, Vite, Tailwind v4 (theme lives in `src/style.css`, no config file), vue-router, mapbox-gl, `@lucide/vue`, shadcn-vue. `@/` aliases `src/`.
 
 - **Shared state is module-level composables, not a store:**
-  - `src/composables/useRoute.ts` — parsed `track`, aligned `media`, `gpxError`, selected `presetIdx`. Media are aligned to the route **by file timestamp only** (`lastModified` → nearest GPX `<time>`); `distanceM: null` means "couldn't place".
-  - `src/composables/useKeyframes.ts` — editor timeline: `keyframes`, `playback`, undo/redo, `addKeyframe` (captures the live map camera via `mapRef`), marker math (`currentRoutePoint` at constant 16 m/s). `initTimeline(presetKey)` fills the timeline once per preset+track so edits survive navigation; `"manual"` starts empty.
+  - `src/composables/useRoute.ts` — parsed `track`, aligned `media`, `gpxError`, selected `presetIdx`, raw `gpxSource` (kept for persistence). Media alignment order: **EXIF GPS first** (`src/lib/exif.ts`, snapped to the nearest track point within 1 km via `alignByLocation`), else capture time (EXIF `DateTimeOriginal` → file `lastModified` → nearest GPX `<time>`, within 30 min); `distanceM: null` means "couldn't place" (fixable later via `placeMedia` — the editor's place-at-playhead menu, or dragging a timeline media dot). Media file contents live in the `mediaFiles` IndexedDB store behind an object-URL cache — `mediaUrl(id)` sync + reactive for templates, `mediaFileUrl(id)` async; `removeMedia(id)` drops list entry, URL, and blob together.
+  - `src/composables/useKeyframes.ts` — editor timeline: `keyframes`, `playback`, undo/redo, `addKeyframe` (captures the live map camera via `mapRef`), keyframe edit ops (`updateKeyframe`, `moveKeyframe`/`beginKeyframeDrag`, `goToKeyframe`), marker math (`currentRoutePoint` at constant 16 m/s). `initTimeline(presetKey)` fills the timeline once per preset+track so edits survive navigation; `"manual"` starts empty.
+  - `src/composables/usePersistence.ts` + `src/lib/projectStore.ts` — the current project (raw GPX text, media metadata, preset, density, keyframes, target video duration `videoSec`) autosaves to IndexedDB (db `tarahike` v2: single `"current"` project record + a `mediaFiles` store of media blobs, written once at upload so autosaves stay small), debounced 400 ms; restored once on startup via the exported `restored` promise (awaited by the router guard). Best-effort: storage failures are swallowed. Editor's trash button deletes the saved project.
 
 - **The camera pipeline (ported from `~/Documents/GitHub/Personal/gpx-route-test` — the reference implementation):**
   1. `src/lib/gpx.ts` — `parseGpx` via browser-native `DOMParser` (no library), with stationary-break removal (`cleanTrack`); plus `trackStats`/`alignByTime` for the Upload screen.
@@ -49,5 +50,5 @@ Match existing values exactly rather than inventing new ones.
 ## Deliberate gaps
 
 - **Export screen (§4)** — Editor's Export button is a no-op until built.
-- **Media alignment is timestamp-only** — no EXIF GPS (user declined the `exifr` dep); files without usable timestamps show "couldn't place".
+- **EXIF is hand-rolled, JPEG-only** — `src/lib/exif.ts` reads GPS + DateTimeOriginal from JPEG APP1 (the `exifr` dep was declined); HEIC/PNG/videos fall back to file timestamp, and files with neither show "couldn't place".
 - `ponytail:` comments mark known shortcuts with their upgrade paths (e.g. keyframes.ts terrain anti-clip uses the route's own elevation envelope, not a DEM query).

@@ -127,14 +127,43 @@ export function trackStats(track: GpxTrack): { distanceM: number; ascentM: numbe
 }
 
 /**
+ * Snap a GPS coordinate (photo EXIF) to the nearest track point by distance.
+ * Returns null when the nearest point is over maxM away — the shot wasn't
+ * taken on this route, so the caller falls back to time alignment.
+ */
+export function alignByLocation(
+  track: GpxTrack,
+  cum: number[],
+  lat: number,
+  lon: number,
+  maxM = 1000,
+): { index: number; distanceM: number; progress: number } | null {
+  let best = -1
+  let bestD = Infinity
+  track.points.forEach((p, i) => {
+    const d = haversineDistance(p, { lat, lon })
+    if (d < bestD) {
+      bestD = d
+      best = i
+    }
+  })
+  if (best < 0 || bestD > maxM) return null
+  const total = cum[cum.length - 1] || 1
+  return { index: best, distanceM: cum[best], progress: cum[best] / total }
+}
+
+/**
  * Snap an epoch-ms timestamp to the nearest track point by time.
- * Returns null when no point carries a time (can't align by timestamp).
+ * Returns null when no point carries a time (can't align by timestamp), or when
+ * the nearest point is further than `maxGapMs` away — a photo from a different
+ * day must stay unplaced rather than pile up at the track's start/end.
  * `cum` is passed in so a batch of media shares one cumulativeDistances() pass.
  */
 export function alignByTime(
   track: GpxTrack,
   cum: number[],
   epochMs: number,
+  maxGapMs = 30 * 60 * 1000,
 ): { index: number; distanceM: number; progress: number } | null {
   let best = -1
   let bestGap = Infinity
@@ -146,7 +175,7 @@ export function alignByTime(
       best = i
     }
   })
-  if (best < 0) return null
+  if (best < 0 || bestGap > maxGapMs) return null
   const total = cum[cum.length - 1] || 1
   return { index: best, distanceM: cum[best], progress: cum[best] / total }
 }
