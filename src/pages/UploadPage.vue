@@ -1,83 +1,59 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
-import {
-  ArrowRight,
-  Eye,
-  Film,
-  Image as ImageIcon,
-  Maximize,
-  Mountain,
-  Navigation,
-  Orbit,
-  Plane,
-  Route,
-  Video,
-} from "@lucide/vue"
+import { useRouter } from "vue-router"
+import { ArrowRight, Image as ImageIcon, Mountain, Route, Video } from "@lucide/vue"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dropzone } from "@/components/ui/dropzone"
 import { PresetChip } from "@/components/ui/preset-chip"
+import { trackStats } from "@/lib/gpx"
+import { CAMERA_PRESETS } from "@/lib/presets"
+import { PRESET_ICON } from "@/lib/presetIcons"
+import { addMedia, gpxError, importGpx, media, resetRoute, track } from "@/composables/useRoute"
 
-const PRESETS = [
-  { name: "Follow", icon: Navigation },
-  { name: "First Person", icon: Eye },
-  { name: "Fly Along", icon: Plane },
-  { name: "Orbit", icon: Orbit },
-  { name: "Reveal", icon: Maximize },
-  { name: "Scenic", icon: Mountain },
-  { name: "Documentary", icon: Film },
-]
-
-type Media = { id: number; name: string; kind: "video" | "photo" }
-
-const gpx = ref<string | null>(null)
-const media = ref<Media[]>([])
+const router = useRouter()
 const dragging = ref(false)
-const status = ref<string | null>(null)
 const gpxInput = ref<HTMLInputElement>()
 const mediaInput = ref<HTMLInputElement>()
-let seq = 0
 
-const placed = computed(() => media.value.length)
+const placed = computed(() => media.value.filter((m) => m.distanceM !== null).length)
 
-function loadGpx(name: string) {
-  gpx.value = name
-  status.value = `Loaded ${name}`
-}
-function trySample() {
-  loadGpx("ridge_loop.gpx")
+const stats = computed(() => {
+  if (!track.value) return ""
+  const { distanceM, ascentM } = trackStats(track.value)
+  return `${(distanceM / 1000).toFixed(1)} km · +${Math.round(ascentM)} m · track loaded`
+})
+
+async function trySample() {
+  const res = await fetch("/ridge_loop.gpx")
+  await importGpx(new File([await res.text()], "ridge_loop.gpx"))
 }
 function onDrop(e: DragEvent) {
   dragging.value = false
   const f = e.dataTransfer?.files[0]
-  if (f) loadGpx(f.name)
+  if (f) importGpx(f)
 }
-function addFiles(files: FileList | null) {
-  if (!files) return
-  // ponytail: EXIF GPS read + snap-to-route resolution is a later step; list files as-is.
-  for (const f of Array.from(files))
-    media.value.push({ id: seq++, name: f.name, kind: f.type.startsWith("video") ? "video" : "photo" })
+function km(m: number) {
+  return `at ${(m / 1000).toFixed(1)} km`
 }
-function reset() {
-  gpx.value = null
-  media.value = []
-  status.value = null
+function goPreview() {
+  router.push({ name: "preview" })
 }
 </script>
 
 <template>
-  <div class="mx-auto flex min-h-screen w-full max-w-md flex-col bg-background">
+  <div class="flex min-h-screen w-full flex-col bg-background">
     <!-- Title -->
     <div class="shrink-0 px-5 pt-4 pb-3.5 text-center">
       <div class="font-serif text-[18px] font-bold text-foreground">New route</div>
       <div class="mt-0.5 text-[12px] text-muted-foreground">
-        {{ gpx ? "Step 2 of 2 — add photos and videos" : "Step 1 of 2 — load a GPX file" }}
+        {{ track ? "Step 2 of 2 — add photos and videos" : "Step 1 of 2 — load a GPX file" }}
       </div>
     </div>
 
-    <div class="flex flex-1 flex-col px-5 pt-1">
+    <div class="mx-auto flex w-full max-w-lg flex-1 flex-col px-5 pt-1">
       <!-- Step 1: load GPX -->
-      <template v-if="!gpx">
+      <template v-if="!track">
         <Dropzone
           :dragging="dragging"
           @click="gpxInput?.click()"
@@ -90,7 +66,7 @@ function reset() {
           type="file"
           accept=".gpx"
           class="hidden"
-          @change="(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) loadGpx(f.name) }"
+          @change="(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) importGpx(f) }"
         >
 
         <div class="my-[18px] flex items-center gap-2.5 text-[11px] text-muted-foreground">
@@ -104,11 +80,8 @@ function reset() {
           Try sample route
         </Button>
 
-        <div
-          class="mt-3.5 min-h-4 text-center text-[11.5px]"
-          :class="status ? 'font-semibold text-primary' : 'text-muted-foreground'"
-        >
-          {{ status && !gpx ? status : "" }}
+        <div class="mt-3.5 min-h-4 text-center text-[11.5px] font-semibold text-destructive">
+          {{ gpxError ?? "" }}
         </div>
 
         <div class="mt-auto py-5">
@@ -116,7 +89,7 @@ function reset() {
             7 camera presets you'll get to choose
           </div>
           <div class="grid grid-cols-7 gap-1.5">
-            <PresetChip v-for="p in PRESETS" :key="p.name" :icon="p.icon" :label="p.name" />
+            <PresetChip v-for="p in CAMERA_PRESETS" :key="p.key" :icon="PRESET_ICON[p.key]" :label="p.name" />
           </div>
         </div>
       </template>
@@ -128,10 +101,10 @@ function reset() {
             <Route :size="17" />
           </div>
           <div class="min-w-0 flex-1">
-            <div class="text-[12px] font-semibold text-foreground">{{ gpx }}</div>
-            <div class="text-[11px] text-muted-foreground">9.4 km · +660 m · track loaded</div>
+            <div class="text-[12px] font-semibold text-foreground">{{ track.name }}</div>
+            <div class="text-[11px] text-muted-foreground">{{ stats }}</div>
           </div>
-          <button class="text-[11.5px] font-semibold text-primary" @click="reset">Change</button>
+          <button class="text-[11.5px] font-semibold text-primary transition-colors hover:text-primary/80 active:scale-[0.96]" @click="resetRoute">Change</button>
         </div>
 
         <div class="mt-4">
@@ -140,7 +113,7 @@ function reset() {
             <Badge v-if="media.length" tone="muted">{{ placed }} placed</Badge>
           </div>
           <div
-            class="flex cursor-pointer items-center justify-center gap-2.5 rounded-[10px] border-[1.5px] border-dashed border-border px-4 py-4 text-center text-foreground"
+            class="flex cursor-pointer items-center justify-center gap-2.5 rounded-[10px] border-[1.5px] border-dashed border-border px-4 py-4 text-center text-foreground transition-all hover:bg-muted/50 active:scale-[0.99]"
             @click="mediaInput?.click()"
           >
             <ImageIcon :size="18" />
@@ -155,7 +128,7 @@ function reset() {
             accept="image/*,video/*"
             multiple
             class="hidden"
-            @change="(e) => { const t = e.target as HTMLInputElement; addFiles(t.files); t.value = '' }"
+            @change="(e) => { const el = e.target as HTMLInputElement; if (el.files) addMedia(el.files); el.value = '' }"
           >
         </div>
 
@@ -165,12 +138,17 @@ function reset() {
               <Video v-if="m.kind === 'video'" :size="16" />
               <ImageIcon v-else :size="16" />
             </div>
-            <div class="min-w-0 flex-1 truncate text-[12px] font-semibold text-foreground">{{ m.name }}</div>
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-[12px] font-semibold text-foreground">{{ m.name }}</div>
+              <div class="text-[11px]" :class="m.distanceM !== null ? 'text-primary' : 'text-muted-foreground'">
+                {{ m.distanceM !== null ? km(m.distanceM) : "couldn't place — no timestamp" }}
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="mt-auto py-5">
-          <Button variant="primary" class="w-full">
+          <Button variant="primary" class="w-full" @click="goPreview">
             {{ media.length ? "Continue" : "Continue without media" }}
             <ArrowRight :size="15" />
           </Button>

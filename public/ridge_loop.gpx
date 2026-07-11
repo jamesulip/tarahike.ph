@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="tarahike" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>Ridge Loop</name>
+    <trkseg>
+      <trkpt lat="47.0000" lon="11.0000"><ele>1200</ele><time>2024-08-10T07:00:00Z</time></trkpt>
+      <trkpt lat="47.0030" lon="11.0020"><ele>1240</ele><time>2024-08-10T07:05:00Z</time></trkpt>
+      <trkpt lat="47.0058" lon="11.0051"><ele>1305</ele><time>2024-08-10T07:11:00Z</time></trkpt>
+      <trkpt lat="47.0081" lon="11.0092"><ele>1390</ele><time>2024-08-10T07:18:00Z</time></trkpt>
+      <trkpt lat="47.0097" lon="11.0140"><ele>1480</ele><time>2024-08-10T07:26:00Z</time></trkpt>
+      <trkpt lat="47.0105" lon="11.0193"><ele>1560</ele><time>2024-08-10T07:35:00Z</time></trkpt>
+      <trkpt lat="47.0102" lon="11.0248"><ele>1610</ele><time>2024-08-10T07:44:00Z</time></trkpt>
+      <trkpt lat="47.0088" lon="11.0298"><ele>1585</ele><time>2024-08-10T07:52:00Z</time></trkpt>
+      <trkpt lat="47.0064" lon="11.0335"><ele>1520</ele><time>2024-08-10T07:59:00Z</time></trkpt>
+      <trkpt lat="47.0035" lon="11.0352"><ele>1430</ele><time>2024-08-10T08:06:00Z</time></trkpt>
+      <trkpt lat="47.0006" lon="11.0344"><ele>1330</ele><time>2024-08-10T08:13:00Z</time></trkpt>
+      <trkpt lat="46.9982" lon="11.0311"><ele>1250</ele><time>2024-08-10T08:20:00Z</time></trkpt>
+      <trkpt lat="46.9968" lon="11.0260"><ele>1200</ele><time>2024-08-10T08:27:00Z</time></trkpt>
+      <trkpt lat="46.9967" lon="11.0203"><ele>1175</ele><time>2024-08-10T08:34:00Z</time></trkpt>
+      <trkpt lat="46.9978" lon="11.0150"><ele>1165</ele><time>2024-08-10T08:41:00Z</time></trkpt>
+      <trkpt lat="46.9998" lon="11.0102"><ele>1170</ele><time>2024-08-10T08:48:00Z</time></trkpt>
+      <trkpt lat="47.0000" lon="11.0000"><ele>1200</ele><time>2024-08-10T08:57:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>
