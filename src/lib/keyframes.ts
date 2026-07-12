@@ -90,7 +90,8 @@ export type CinematicPreset =
   | "scenic"
   | "documentary"
   | "cinematic"
-  | "relive"
+  | "relive" // wide overview, dive in, chase the dot, pull back out (Relive-style)
+  | "strava" // high, calm drone glide with slow even pans (Strava-flyover-style)
 
 interface Analysis {
   pts: GpxPoint[]
@@ -134,22 +135,34 @@ function analyzeRoute(track: GpxTrack, lookAhead: number, density: number): Anal
 interface Style {
   zoom: number
   pitch: number
-  side: number
-  speed: number
-  spacing: number
-  lookAhead: number
+  side: number // bearing offset from the heading (deg); 0 = facing forward
+  speed: number // travel speed multiplier (1 = 16 m/s)
+  spacing: number // metres between evenly spaced keyframes
+  lookAhead: number // heading smoothing window (samples of 50 m)
+  lock?: boolean // marker-locked chase: uniform pacing (no POI slowdowns) so the dot stays put in frame
+  ahead?: number // metres the camera center leads the dot — look DOWN the trail, not AT the hiker
+  smooth?: number // extra moving-average half-window (keyframes) over bearings — Relive/Strava calm pans
+  maxPan?: number // per-preset pan ceiling (°/s); default MAX_PAN_DPS
+  envelope?: { frac: number; zoom: number; pitch: number } // wide bookends: dive in / pull out over frac of the route
 }
 
 const STYLES: Record<CinematicPreset, Style> = {
-  follow: { zoom: 15.2, pitch: 66, side: 0, speed: 1, spacing: 400, lookAhead: 6 },
-  "first-person": { zoom: 16, pitch: 74, side: 0, speed: 1.15, spacing: 300, lookAhead: 4 },
+  follow: { zoom: 15.2, pitch: 66, side: 0, speed: 1, spacing: 400, lookAhead: 6, lock: true },
+  "first-person": { zoom: 17, pitch: 81, side: 0, speed: 1, spacing: 250, lookAhead: 3, lock: true, ahead: 130, maxPan: 28 },
   "fly-along": { zoom: 14.8, pitch: 60, side: 80, speed: 1, spacing: 450, lookAhead: 8 },
   orbit: { zoom: 15, pitch: 62, side: 0, speed: 1, spacing: 450, lookAhead: 6 },
   reveal: { zoom: 14.6, pitch: 60, side: 0, speed: 1, spacing: 400, lookAhead: 6 },
   scenic: { zoom: 12.8, pitch: 52, side: 40, speed: 0.8, spacing: 600, lookAhead: 10 },
   documentary: { zoom: 14, pitch: 58, side: 0, speed: 0.9, spacing: 800, lookAhead: 12 },
   cinematic: { zoom: 15, pitch: 64, side: 0, speed: 1, spacing: 400, lookAhead: 6 },
-  relive: { zoom: 15, pitch: 62, side: 0, speed: 1, spacing: 450, lookAhead: 8 },
+  relive: {
+    zoom: 14.8, pitch: 62, side: 0, speed: 1, spacing: 450, lookAhead: 10,
+    lock: true, smooth: 1, maxPan: 9, envelope: { frac: 0.12, zoom: 11.8, pitch: 45 },
+  },
+  strava: {
+    zoom: 13.6, pitch: 55, side: 0, speed: 1, spacing: 550, lookAhead: 14,
+    lock: true, smooth: 2, maxPan: 6, envelope: { frac: 0.1, zoom: 11.5, pitch: 42 },
+  },
 }
 
 const CINEMATIC_SHOTS = [
@@ -169,6 +182,11 @@ export function generateKeyframes(
   const base = STYLES[preset]
   const { pts, cum, total, bearing, pois, ele } = analyzeRoute(track, base.lookAhead, density)
   const n = pts.length
+  // A degenerate GPX (single point, or identical points) has total = 0 — every
+  // progress division below would be 0/0 = NaN and poison the saved timeline.
+  const safeTotal = Math.max(total, 1)
+  // Look-target lead, shrunk on tiny routes so the camera still travels.
+  const aheadIdx = base.ahead ? Math.max(1, Math.round(Math.min(base.ahead, total / 2) / SAMPLE_M)) : 0
 
   const byK = new Map<number, "turn" | "peak" | undefined>()
   const count = clamp(Math.round((Math.min(total, KF_BUDGET_M) * density) / base.spacing), 3, MAX_KFS)
@@ -190,38 +208,56 @@ export function generateKeyframes(
   for (const a of anchors) {
     const k = a.k
     let { zoom, pitch, side, speed } = base
-    if (preset === "cinematic") ({ zoom, pitch, side } = CINEMATIC_SHOTS[Math.floor((cum[k] / total) * 4.999)])
+    if (preset === "cinematic") ({ zoom, pitch, side } = CINEMATIC_SHOTS[Math.floor((cum[k] / safeTotal) * 4.999)])
 
-    if (a.poi === "peak") {
+    // First-person keeps its framing everywhere — POV never pulls out for a peak.
+    if (a.poi === "peak" && preset !== "first-person") {
       zoom -= 0.8
       pitch -= 5
     }
-    if (a.poi === "turn") speed *= 0.7
+    // Locked chases keep camera time ∝ distance so the dot never drifts in frame.
+    if (a.poi === "turn" && !base.lock) speed *= 0.7
 
     if (preset === "reveal") {
-      const f = Math.min(cum[k] / (total * 0.2), 1)
+      const f = Math.min(cum[k] / (safeTotal * 0.2), 1)
       zoom = 16.8 + (zoom - 16.8) * f
       pitch = 84 + (pitch - 84) * f
     }
 
-    if (preset === "relive") {
-      const f = Math.min(cum[k] / (total * 0.12), (total - cum[k]) / (total * 0.12), 1)
-      zoom = 11.8 + (zoom - 11.8) * f
-      pitch = 45 + (pitch - 45) * f
+    if (base.envelope) {
+      const e = base.envelope
+      const f = Math.min(cum[k] / (safeTotal * e.frac), (total - cum[k]) / (safeTotal * e.frac), 1)
+      zoom = e.zoom + (zoom - e.zoom) * f
+      pitch = e.pitch + (pitch - e.pitch) * f
     }
 
-    // Terrain-aware anti-clip via the route's own elevation envelope.
+    // Terrain-aware anti-clip via the route's own elevation envelope. First-person
+    // only gets a third of it — flattening the pitch is what killed the POV feel;
+    // riding closer to the relief is the point of that preset.
     let relief = 0
     const win = Math.round(1000 / SAMPLE_M)
     for (let j = Math.max(0, k - win); j <= Math.min(n - 1, k + win); j++) relief = Math.max(relief, ele[j] - ele[k])
     if (relief > 40) {
-      pitch -= Math.min(24, (relief - 40) / 12)
-      zoom -= Math.min(1, (relief - 40) / 400)
+      const soften = preset === "first-person" ? 0.3 : 1
+      pitch -= Math.min(24, (relief - 40) / 12) * soften
+      zoom -= Math.min(1, (relief - 40) / 400) * soften
     }
+
+    // POV centers a spot AHEAD on the trail (the camera eye then sits low, back
+    // by the dot, looking down the path) instead of hovering over the hiker.
+    const c = aheadIdx ? Math.min(n - 1, k + aheadIdx) : k
+    const brg = c > k ? bearingBetween(pts[k], pts[c]) : bearing[k]
 
     t += (cum[k] - cum[prevK]) / (SPEED_MS * speed)
     prevK = k
-    kfs.push({ id: id++, t, lng: pts[k].lon, lat: pts[k].lat, zoom, bearing: (bearing[k] + side + 360) % 360, pitch })
+    const kf = { t, lng: pts[c].lon, lat: pts[c].lat, zoom, bearing: (brg + side + 360) % 360, pitch }
+    // Trailing anchors clamped onto pts[n-1] would feed duplicate positions to
+    // the spline (visible end-of-route backup) — merge them into one keyframe
+    // that carries the final time instead. Ids are only consumed on push, so
+    // callers' `nextId += kfs.length` stays collision-free.
+    const last = kfs[kfs.length - 1]
+    if (aheadIdx && last && last.lng === kf.lng && last.lat === kf.lat) kfs[kfs.length - 1] = { id: last.id, ...kf }
+    else kfs.push({ id: id++, ...kf })
 
     const orbits = (preset === "orbit" || preset === "cinematic") && a.poi === "peak"
     if (orbits) {
@@ -247,13 +283,31 @@ export function generateKeyframes(
     for (const k of kfs) k.t *= s
   }
 
+  // Relive/Strava calm: moving-average the (unwrapped) keyframe bearings so the
+  // camera pans with the valley, not with every kink in the trail.
+  if (base.smooth) {
+    const un = [kfs[0].bearing]
+    for (let i = 1; i < kfs.length; i++) un.push(un[i - 1] + ((kfs[i].bearing - kfs[i - 1].bearing + 540) % 360) - 180)
+    const w = base.smooth
+    for (let i = 0; i < kfs.length; i++) {
+      let sum = 0
+      let cnt = 0
+      for (let j = Math.max(0, i - w); j <= Math.min(kfs.length - 1, i + w); j++) {
+        sum += un[j]
+        cnt++
+      }
+      kfs[i].bearing = (((sum / cnt) % 360) + 360) % 360
+    }
+  }
+
   // Hard ceiling on camera change rate between keyframes — bearing pan, plus
   // zoom/pitch so dense keyframes can't make the framing flutter shot-to-shot.
-  // Deliberate sweeps (reveal/relive) move far slower than these limits.
+  // Deliberate sweeps (reveal/relive/strava) move far slower than these limits.
+  const maxPan = base.maxPan ?? MAX_PAN_DPS
   for (let i = 1; i < kfs.length; i++) {
     const dt = kfs[i].t - kfs[i - 1].t
     const delta = ((kfs[i].bearing - kfs[i - 1].bearing + 540) % 360) - 180
-    const maxD = MAX_PAN_DPS * dt
+    const maxD = maxPan * dt
     kfs[i].bearing = (kfs[i - 1].bearing + clamp(delta, -maxD, maxD) + 360) % 360
     kfs[i].zoom = kfs[i - 1].zoom + clamp(kfs[i].zoom - kfs[i - 1].zoom, -MAX_ZOOM_PS * dt, MAX_ZOOM_PS * dt)
     kfs[i].pitch = kfs[i - 1].pitch + clamp(kfs[i].pitch - kfs[i - 1].pitch, -MAX_PITCH_DPS * dt, MAX_PITCH_DPS * dt)

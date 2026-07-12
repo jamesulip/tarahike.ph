@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Preview — Screen 2 (grid-picker variant). Full-bleed Mapbox 3D-terrain flyover
 // that plays the selected camera preset along the route. "Change style" opens a
-// 2-column grid of the 7 presets. Media aligned on upload appear as pins on the
+// 2-column grid of the presets. Media aligned on upload appear as pins on the
 // live map. Frosted stats sheet + Continue.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue"
 import { useRouter } from "vue-router"
@@ -33,7 +33,7 @@ import { media, presetIdx, track } from "@/composables/useRoute"
 
 const router = useRouter()
 
-// Grid shows the 7 generated presets + Manual (blank timeline, editor-only).
+// Grid shows the generated presets + Manual (blank timeline, editor-only).
 const GRID_PRESETS = [...CAMERA_PRESETS, MANUAL_PRESET]
 const idx = ref(presetIdx.value)
 const preset = computed(() => GRID_PRESETS[idx.value] ?? GRID_PRESETS[0])
@@ -60,15 +60,17 @@ const { route, meta } = analyzeRoute(gpxTrack) // stats + enriched points for pi
 // Manual has nothing to generate — the map just frames the route.
 const genKfs = (key: string): Keyframe[] => (key === "manual" ? [] : generateKeyframes(gpxTrack, key as CinematicPreset))
 let kfs: Keyframe[] = genKfs(preset.value.key)
-const videoDurationSec = kfs.length ? kfs[kfs.length - 1].t : 0
+// Reactive: switching preset in the grid regenerates kfs and must retime the
+// loop (mounting on Manual starts at 0 — a const would freeze every preset after).
+const videoDurationSec = ref(kfs.length ? kfs[kfs.length - 1].t : 0)
 // ponytail: compress the (minutes-long) real timeline into a watchable preview
 // loop; the stat still shows the true video length. Widen if it feels too fast.
-const previewLoopSec = Math.max(20, Math.min(videoDurationSec, 45))
+const previewLoopSec = computed(() => Math.max(20, Math.min(videoDurationSec.value, 45)))
 
 const stats = computed(() => ({
   distance: formatDistanceKm(meta.distanceKm),
   elev: formatElevation(meta.elevationGainM),
-  duration: formatDuration(videoDurationSec),
+  duration: formatDuration(videoDurationSec.value),
 }))
 
 // Placed media with a fixed [lng, lat] on the route (from their aligned progress).
@@ -97,14 +99,14 @@ let progressT = 0
 function tick(ts: number) {
   raf = requestAnimationFrame(tick)
   if (!ready || !map.value) return
-  const loopMs = previewLoopSec * 1000
+  const loopMs = previewLoopSec.value * 1000
   if (playing.value) {
     if (!startTs) startTs = ts - progressT * loopMs // resume from current position
     progressT = ((ts - startTs) % loopMs) / loopMs
   } else {
     startTs = 0
   }
-  const cam = cameraAt(kfs, progressT * videoDurationSec)
+  const cam = cameraAt(kfs, progressT * videoDurationSec.value)
   if (cam) map.value.jumpTo({ center: [cam.lng, cam.lat], zoom: cam.zoom, bearing: cam.bearing, pitch: cam.pitch })
   const pos = sampleRouteAtT(route, progressT)
   marker?.setLngLat([pos.lng, pos.lat])
@@ -168,6 +170,7 @@ onMounted(() => {
 // Manual clears it and settles on a framed overview of the whole route.
 watch(idx, (i) => {
   kfs = genKfs(GRID_PRESETS[i].key)
+  videoDurationSec.value = kfs.length ? kfs[kfs.length - 1].t : 0
   if (!kfs.length) fitRoute()
 })
 

@@ -1,4 +1,4 @@
-import { Eye, Film, Hand, Maximize, Mountain, Navigation, Orbit, Plane } from "@lucide/vue"
+import { Activity, Clapperboard, Eye, Film, Hand, Maximize, Mountain, Navigation, Orbit, Plane } from "@lucide/vue"
 import type { Component } from "vue"
 
 // Maps a camera preset key to its lucide glyph. Single source shared by the
@@ -11,5 +11,7 @@ export const PRESET_ICON: Record<string, Component> = {
   reveal: Maximize,
   scenic: Mountain,
   documentary: Film,
+  relive: Clapperboard,
+  strava: Activity,
   manual: Hand,
 }
