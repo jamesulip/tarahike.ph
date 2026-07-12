@@ -48,6 +48,13 @@ const FPS_OPTIONS = [
 const fpsKey = ref<"30" | "24" | "15">("30")
 const fps = computed(() => FPS_OPTIONS.find((f) => f.key === fpsKey.value)?.value ?? 30)
 
+const MODES = [
+  { key: "fast", label: "Fast (Real-time)" },
+  { key: "perfect", label: "High Quality (Slow)" },
+] as const
+const modeKey = ref<"fast" | "perfect">("fast")
+const mode = computed(() => MODES.find((m) => m.key === modeKey.value) ?? MODES[0])
+
 type Phase = "unsupported" | "settings" | "rendering" | "done" | "error"
 const phase = ref<Phase>("settings")
 const errorMsg = ref("")
@@ -108,7 +115,7 @@ const etaSec = ref<number | null>(null)
 let abort: AbortController | undefined
 let renderStart = 0
 
-const result = ref<{ url: string; sizeMb: string; w: number; h: number; sec: number } | null>(null)
+const result = ref<{ url: string; sizeMb: string; w: number; h: number; sec: number; filename?: string } | null>(null)
 let resultBlob: Blob | null = null
 const canShareResult = ref(false)
 
@@ -259,14 +266,17 @@ async function render() {
       settings: { width: w, height: h, fps: outFps, codec: codec.codec, bitrate: codec.bitrate },
       inputs,
       signal: abort.signal,
+      fastMode: modeKey.value === "fast",
       onFrame,
       onProgress,
     })
 
     if (result.value) URL.revokeObjectURL(result.value.url)
     resultBlob = blob
-    result.value = { url: URL.createObjectURL(blob), sizeMb: (blob.size / 1e6).toFixed(1), w, h, sec: plan.totalSec }
-    const file = new File([blob], filename.value, { type: "video/mp4" })
+    // Result is always MP4 with VideoEncoder + mp4-muxer
+    const finalFilename = filename.value
+    result.value = { url: URL.createObjectURL(blob), sizeMb: (blob.size / 1e6).toFixed(1), w, h, sec: plan.totalSec, filename: finalFilename }
+    const file = new File([blob], finalFilename, { type: blob.type })
     canShareResult.value = !!navigator.canShare?.({ files: [file] })
     phase.value = "done"
   } catch (e) {
@@ -290,13 +300,14 @@ async function save() {
   if (!result.value) return
   const a = document.createElement("a")
   a.href = result.value.url
-  a.download = filename.value
+  // Use the actual filename which may have .webm extension
+  a.download = result.value.filename || filename.value
   a.click()
 }
 
 async function share() {
-  if (!resultBlob) return
-  const file = new File([resultBlob], filename.value, { type: "video/mp4" })
+  if (!resultBlob || !result.value) return
+  const file = new File([resultBlob], result.value.filename || filename.value, { type: resultBlob.type })
   await navigator.share({ files: [file] }).catch(() => {
     // user dismissed the sheet — nothing to do
   })
@@ -384,6 +395,21 @@ onBeforeUnmount(() => {
             <div class="mb-[3px] text-[10px] uppercase tracking-[0.03em] text-muted-foreground">Frame</div>
             <div class="font-serif text-[14.5px] font-bold text-foreground">{{ aspect.label === "Fit" ? "Fit" : aspect.label }}</div>
           </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger class="col-span-2 rounded-[8px] bg-muted/70 px-2.5 py-2.5 text-left transition-colors hover:bg-muted">
+              <div class="mb-[3px] text-[10px] uppercase tracking-[0.03em] text-muted-foreground">Mode</div>
+              <div class="flex items-center gap-1 font-serif text-[14.5px] font-bold text-foreground">
+                {{ mode.label }}
+                <ChevronDown :size="12" class="text-muted-foreground" />
+              </div>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="start" class="w-[200px]">
+              <DropdownMenuLabel>Export Mode</DropdownMenuLabel>
+              <DropdownMenuRadioGroup :model-value="modeKey" @update:model-value="(v) => (modeKey = v as 'fast' | 'perfect')">
+                <DropdownMenuRadioItem v-for="m in MODES" :key="m.key" :value="m.key">{{ m.label }}</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <DropdownMenu>
             <DropdownMenuTrigger class="rounded-[8px] bg-muted/70 px-2.5 py-2.5 text-left transition-colors hover:bg-muted">
               <div class="mb-[3px] text-[10px] uppercase tracking-[0.03em] text-muted-foreground">Quality</div>

@@ -102,6 +102,12 @@ function parseDuration(text: string): number | null {
   return Number.isFinite(sec) && sec >= 0 ? Math.round(sec) : null
 }
 
+const mediaDwellSec = computed(() => {
+  return media.value
+    .filter((m) => m.progress !== null)
+    .reduce((sum, m) => sum + (m.kind === "photo" ? m.pauseSec : 8), 0)
+})
+
 function startDurationEdit(e: FocusEvent) {
   durationEditing.value = true
   durationInput.value = videoSec.value ? fmtTime(videoSec.value) : ""
@@ -849,6 +855,9 @@ async function deleteProject() {
           @blur="commitDuration"
           @keydown.enter="($event.target as HTMLInputElement).blur()"
         >
+        <div v-if="mediaDwellSec > 0" class="ml-1 flex items-center text-[12px] font-medium text-muted-foreground whitespace-nowrap">
+          + {{ fmtTime(mediaDwellSec) }} media = <span class="ml-1 font-bold text-foreground">{{ fmtTime((videoSec || playEnd) + mediaDwellSec) }} total</span>
+        </div>
         <!-- Unplaced media (no GPS/timestamp): scrub to the spot, then place -->
         <DropdownMenu v-if="unplaced.length">
           <DropdownMenuTrigger

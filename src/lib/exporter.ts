@@ -245,7 +245,8 @@ function drawRouteDot(ctx: CanvasRenderingContext2D, map: MapboxMap, inputs: Exp
   const pos = inputs.routePointAt(Math.min(routeSec / inputs.routeDurationSec, 1))
   if (!pos) return
   const p = map.project(pos)
-  const k = W / map.getContainer().clientWidth // 1 under the DPR override; defensive otherwise
+  const cw = map.getContainer().clientWidth
+  const k = cw > 0 ? W / cw : 1 // 1 under the DPR override; defensive otherwise
   const scale = Math.min(W, H) / 390
   ctx.save()
   ctx.shadowColor = "rgba(0,0,0,0.35)"
@@ -258,6 +259,88 @@ function drawRouteDot(ctx: CanvasRenderingContext2D, map: MapboxMap, inputs: Exp
   ctx.strokeStyle = "#ffffff"
   ctx.lineWidth = 2 * scale
   ctx.stroke()
+  ctx.restore()
+}
+
+/** Draw the media thumbnails as DOM-style map markers at their route positions. */
+function drawMediaMarkers(ctx: CanvasRenderingContext2D, map: MapboxMap, inputs: ExportInputs, plan: ExportPlan, W: number, H: number) {
+  const cw = map.getContainer().clientWidth
+  const k = cw > 0 ? W / cw : 1
+  const scale = Math.min(W, H) / 390
+  const chipSize = 48 * scale
+  const r = 10 * scale
+  const tailSize = 12 * scale
+  const tailDiag = tailSize * Math.SQRT2
+  const tailOffset = 7 * scale
+
+  ctx.save()
+  for (const seg of plan.segments) {
+    if (seg.kind === "flyover") continue
+    
+    const progress = inputs.routeDurationSec > 0 ? seg.atSec / inputs.routeDurationSec : 0
+    const pos = inputs.routePointAt(Math.min(progress, 1))
+    if (!pos) continue
+    const p = map.project(pos)
+    
+    const mx = p.x * k
+    const my = p.y * k
+    
+    const chipY = my - chipSize + tailOffset - tailDiag
+    const chipX = mx - chipSize / 2
+    const tailCenterY = chipY + chipSize - tailOffset + tailDiag / 2
+
+    // Shadow
+    ctx.shadowColor = "rgba(0,0,0,0.15)"
+    ctx.shadowBlur = 6 * scale
+    ctx.shadowOffsetY = 2 * scale
+    
+    // Tail
+    ctx.save()
+    ctx.translate(mx, tailCenterY)
+    ctx.rotate(Math.PI / 4)
+    ctx.fillStyle = "#ffffff"
+    ctx.fillRect(-tailSize / 2, -tailSize / 2, tailSize, tailSize)
+    ctx.restore()
+
+    // Chip bg (for shadow)
+    ctx.fillStyle = "#ffffff"
+    roundRectPath(ctx, chipX, chipY, chipSize, chipSize, r)
+    ctx.fill()
+    
+    ctx.shadowColor = "transparent"
+    
+    // Clip and draw image
+    ctx.save()
+    roundRectPath(ctx, chipX, chipY, chipSize, chipSize, r)
+    ctx.clip()
+    
+    let srcW = 0, srcH = 0
+    let src: CanvasImageSource | null = null
+    if (seg.kind === "photo") {
+      src = seg.bitmap
+      srcW = seg.bitmap.width
+      srcH = seg.bitmap.height
+    } else {
+      src = seg.el
+      srcW = seg.el.videoWidth
+      srcH = seg.el.videoHeight
+    }
+    
+    if (src && srcW > 0 && srcH > 0) {
+      const fit = Math.max(chipSize / srcW, chipSize / srcH)
+      const dw = srcW * fit
+      const dh = srcH * fit
+      const dx = chipX + (chipSize - dw) / 2
+      const dy = chipY + (chipSize - dh) / 2
+      ctx.drawImage(src, dx, dy, dw, dh)
+    }
+    ctx.restore()
+    
+    // Border
+    ctx.lineWidth = 2 * scale
+    ctx.strokeStyle = "#ffffff"
+    ctx.stroke()
+  }
   ctx.restore()
 }
 
@@ -296,6 +379,7 @@ export async function renderExport(opts: {
   settings: ExportSettings
   inputs: ExportInputs
   signal: AbortSignal
+  fastMode?: boolean
   onFrame?: (canvas: HTMLCanvasElement) => void
   onProgress?: (done: number, total: number) => void
 }): Promise<Blob> {
@@ -360,7 +444,13 @@ export async function renderExport(opts: {
     // No camera (Manual with an empty timeline) → jumpTo never runs, the map
     // stays dormant and 'idle' never re-fires — settle once, then skip the
     // wait or every remaining frame burns the full timeout.
-    if (cam || firstMapFrame) await mapSettled(map, firstMapFrame ? 15_000 : 3_000, signal)
+    if (cam || firstMapFrame) {
+      if (opts.fastMode && !firstMapFrame) {
+        await new Promise((r) => requestAnimationFrame(r))
+      } else {
+        await mapSettled(map, firstMapFrame ? 15_000 : 3_000, signal)
+      }
+    }
     firstMapFrame = false
   }
 
@@ -372,6 +462,7 @@ export async function renderExport(opts: {
           const routeSec = seg.fromSec + ((seg.toSec - seg.fromSec) * f) / seg.frames
           await settleAt(routeSec)
           ctx.drawImage(map.getCanvas(), 0, 0, W, H)
+          drawMediaMarkers(ctx, map, inputs, plan, W, H)
           drawRouteDot(ctx, map, inputs, routeSec, W, H)
           inputs.drawOverlays?.(ctx, W, H, routeSec)
           await submit()
@@ -386,6 +477,7 @@ export async function renderExport(opts: {
             checkAborted()
             const alpha = Math.min(1, (f + 1) / fadeFrames, (seg.frames - f) / fadeFrames)
             ctx.drawImage(mapBg, 0, 0, W, H)
+            drawMediaMarkers(ctx, map, inputs, plan, W, H)
             drawRouteDot(ctx, map, inputs, seg.atSec, W, H)
             inputs.drawOverlays?.(ctx, W, H, seg.atSec)
             if (seg.kind === "photo") {
