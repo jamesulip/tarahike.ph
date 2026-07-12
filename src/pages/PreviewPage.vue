@@ -5,8 +5,8 @@
 // live map. Frosted stats sheet + Continue.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue"
 import { useRouter } from "vue-router"
-import mapboxgl from "mapbox-gl"
-import "mapbox-gl/dist/mapbox-gl.css"
+import maplibregl from "maplibre-gl"
+import "maplibre-gl/dist/maplibre-gl.css"
 import {
   ArrowRight,
   ChevronLeft,
@@ -29,6 +29,7 @@ import { CAMERA_PRESETS, MANUAL_PRESET } from "@/lib/presets"
 import { analyzeRoute, formatDistanceKm, formatDuration, formatElevation, sampleRouteAtT } from "@/lib/routeAnalysis"
 import { cameraAt, generateKeyframes, type CinematicPreset, type Keyframe } from "@/lib/keyframes"
 import { PRESET_ICON } from "@/lib/presetIcons"
+import { SATELLITE_STYLE, addTerrainAndSky } from "@/lib/basemap"
 import { media, presetIdx, track } from "@/composables/useRoute"
 
 const router = useRouter()
@@ -44,8 +45,8 @@ const selMedia = ref<number | null>(null)
 const pinPx = ref<Record<number, { x: number; y: number }>>({})
 
 const mapContainer = ref<HTMLDivElement>()
-const map = shallowRef<mapboxgl.Map>()
-let marker: mapboxgl.Marker | undefined
+const map = shallowRef<maplibregl.Map>()
+let marker: maplibregl.Marker | undefined
 let raf = 0
 let startTs = 0
 let ready = false
@@ -124,16 +125,15 @@ function projectPins() {
 }
 
 onMounted(() => {
-  mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN
-  const m = new mapboxgl.Map({
+  const m = new maplibregl.Map({
     container: mapContainer.value!,
-    style: "mapbox://styles/mapbox/satellite-streets-v12",
+    style: SATELLITE_STYLE,
     center: [gpxTrack.points[0].lon, gpxTrack.points[0].lat],
     zoom: 14,
     pitch: 60,
     interactive: false,
     attributionControl: false,
-    antialias: true,
+    canvasContextAttributes: { antialias: true },
   })
   map.value = m
   // The container often finishes layout after the map is constructed; keep the
@@ -142,9 +142,7 @@ onMounted(() => {
   resizeObs.observe(mapContainer.value!)
   m.on("load", () => {
     m.resize()
-    m.addSource("dem", { type: "raster-dem", url: "mapbox://mapbox.mapbox-terrain-dem-v1", tileSize: 512, maxzoom: 14 })
-    m.setTerrain({ source: "dem", exaggeration: 1.2 })
-    m.setFog({ range: [0.5, 10], color: "#dce8df", "horizon-blend": 0.3 })
+    addTerrainAndSky(m)
     m.addSource("route", {
       type: "geojson",
       data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: gpxTrack.points.map((p) => [p.lon, p.lat]) } },
@@ -159,7 +157,7 @@ onMounted(() => {
     // Route position marker (same as gpx-route-test).
     const el = document.createElement("div")
     el.className = "h-3.5 w-3.5 rounded-full border-2 border-white bg-orange-500 shadow-md"
-    marker = new mapboxgl.Marker({ element: el }).setLngLat([gpxTrack.points[0].lon, gpxTrack.points[0].lat]).addTo(m)
+    marker = new maplibregl.Marker({ element: el }).setLngLat([gpxTrack.points[0].lon, gpxTrack.points[0].lat]).addTo(m)
     if (preset.value.key === "manual") fitRoute()
     ready = true
   })
@@ -215,7 +213,7 @@ function continueFlow() {
 
 <template>
   <div class="relative h-screen w-full overflow-hidden bg-[var(--surface-inverse)]">
-    <!-- Live map flyover. size-full (not just inset-0): mapbox-gl.css forces the
+    <!-- Live map flyover. size-full (not just inset-0): maplibre-gl.css forces the
          container to position:relative, which cancels inset-0's stretch. -->
     <div ref="mapContainer" class="absolute inset-0 size-full" @click="flashToggle" />
 

@@ -7,9 +7,9 @@
 // language (PreviewPage sheet + EditorPage letterbox frame).
 import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { useRouter } from "vue-router"
-import mapboxgl from "mapbox-gl"
-import "mapbox-gl/dist/mapbox-gl.css"
-import { ChevronDown, ChevronLeft } from "@lucide/vue"
+import maplibregl from "maplibre-gl"
+import "maplibre-gl/dist/maplibre-gl.css"
+import { ChevronDown, ChevronLeft, Mountain } from "@lucide/vue"
 import { AspectRatio } from "@/components/ui/aspect-ratio"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -29,6 +29,7 @@ import {
   webCodecsAvailable,
   type ExportInputs,
 } from "@/lib/exporter"
+import { SATELLITE_STYLE, addTerrainAndSky } from "@/lib/basemap"
 import { drawOverlays as drawOverlayWidgets } from "@/lib/overlayWidgets"
 import { telemetryForTrack } from "@/lib/telemetry"
 import { formatDuration } from "@/lib/routeAnalysis"
@@ -94,23 +95,11 @@ const estimatedSec = computed(() =>
   estimateTotalSec({ media: media.value, playEnd: playEnd.value, playbackRate: playbackRate.value }),
 )
 
-// Static-map poster of the route start at the chosen aspect (settings state).
-const poster = computed(() => {
-  const p = gpxTrack.points[0]
-  const ratio = resolvedRatio.value
-  const w = ratio >= 1 ? 640 : Math.round(640 * ratio)
-  const h = ratio >= 1 ? Math.round(640 / ratio) : 640
-  return (
-    `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/static/` +
-    `${p.lon.toFixed(4)},${p.lat.toFixed(4)},12,0/${w}x${h}` +
-    `?access_token=${import.meta.env.VITE_MAPBOX_TOKEN}&attribution=false&logo=false`
-  )
-})
-
 // ---- Rendering ----------------------------------------------------------------
 const mapContainer = ref<HTMLDivElement>()
 const previewCanvas = ref<HTMLCanvasElement>()
 const progress = ref({ done: 0, total: 1 })
+const cacheProgress = ref<{ done: number; total: number } | null>(null)
 const etaSec = ref<number | null>(null)
 let abort: AbortController | undefined
 let renderStart = 0
@@ -127,7 +116,7 @@ const filename = computed(() => {
   return `${base || "flyover"}.mp4`
 })
 
-/** mapbox-gl v3 has no pixelRatio option; its canvas backing = container CSS px
+/** We don't pass a maplibre `pixelRatio`; its canvas backing = container CSS px
  * × devicePixelRatio. Pin DPR to 1 for the render so the GL canvas is exactly
  * the output size. Restored (idempotently) in render()'s finally AND on unmount
  * — a navigation mid-render must not leave the editor's map at 1× on Hi-DPI. */
@@ -148,6 +137,13 @@ function withDpr1() {
 function restoreDpr() {
   restoreDprFn?.()
 }
+
+// Big overlay percentage on the preview frame — caching % until tiles are warm,
+// then the frame-render %.
+const renderPct = computed(() => {
+  const p = cacheProgress.value ?? progress.value
+  return Math.round((p.done / Math.max(1, p.total)) * 100)
+})
 
 function onProgress(done: number, total: number) {
   progress.value = { done, total }
@@ -176,27 +172,28 @@ async function render() {
   }
   phase.value = "rendering"
   progress.value = { done: 0, total: 1 }
+  cacheProgress.value = { done: 0, total: 1 } // pre-warm runs first
   etaSec.value = null
   renderStart = performance.now()
   abort = new AbortController()
   withDpr1()
-  let map: mapboxgl.Map | undefined
+  let map: maplibregl.Map | undefined
   try {
     const container = mapContainer.value!
     container.style.width = `${w}px`
     container.style.height = `${h}px`
-    mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN
-    map = new mapboxgl.Map({
+    map = new maplibregl.Map({
       container,
-      style: "mapbox://styles/mapbox/satellite-streets-v12",
+      style: SATELLITE_STYLE,
       center: [gpxTrack.points[0].lon, gpxTrack.points[0].lat],
       zoom: 13,
       pitch: 60,
       interactive: false,
       attributionControl: false,
-      antialias: true,
-      preserveDrawingBuffer: true, // required to read pixels off the GL canvas
+      // preserveDrawingBuffer required to read pixels off the GL canvas for export
+      canvasContextAttributes: { antialias: true, preserveDrawingBuffer: true },
       fadeDuration: 0, // no raster cross-fade — deterministic frames, faster idle
+      maxTileCacheSize: 1000, // hold pre-warmed tiles in memory through the whole render (tune vs RAM)
     })
     // 'load' never fires when the style fetch fails (offline, bad token) — a
     // bare await would hang the render forever with DPR still pinned. Race it
@@ -224,9 +221,7 @@ async function render() {
       map!.once("error", onError)
       signal.addEventListener("abort", onAbort, { once: true })
     })
-    map.addSource("dem", { type: "raster-dem", url: "mapbox://mapbox.mapbox-terrain-dem-v1", tileSize: 512, maxzoom: 14 })
-    map.setTerrain({ source: "dem", exaggeration: 1.2 })
-    map.setFog({ range: [0.5, 10], color: "#dce8df", "horizon-blend": 0.3 })
+    addTerrainAndSky(map)
     map.addSource("route", {
       type: "geojson",
       data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: gpxTrack.points.map((p) => [p.lon, p.lat]) } },
@@ -269,6 +264,10 @@ async function render() {
       fastMode: modeKey.value === "fast",
       onFrame,
       onProgress,
+      onPrewarm: (done, total) => {
+        cacheProgress.value = done < total ? { done, total } : null
+        if (done >= total) renderStart = performance.now() // start the ETA clock at the first real frame, not the cache pass
+      },
     })
 
     if (result.value) URL.revokeObjectURL(result.value.url)
@@ -289,6 +288,7 @@ async function render() {
   } finally {
     map?.remove()
     restoreDpr()
+    cacheProgress.value = null
   }
 }
 
@@ -368,7 +368,14 @@ onBeforeUnmount(() => {
             class="size-full object-contain"
           />
           <canvas v-else-if="phase === 'rendering'" ref="previewCanvas" class="size-full" />
-          <img v-else :src="poster" alt="" class="size-full object-cover opacity-80" draggable="false" >
+          <div v-else class="flex size-full items-center justify-center bg-gradient-to-br from-[#2e4a3a] to-[#0f231a] text-white/70">
+            <Mountain :size="40" class="drop-shadow" />
+          </div>
+          <!-- Progress percentage over the live render preview -->
+          <div v-if="phase === 'rendering'" class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/30">
+            <div class="font-serif text-[34px] font-bold leading-none tabular-nums text-white drop-shadow-lg">{{ renderPct }}%</div>
+            <div class="text-[10px] font-semibold uppercase tracking-[0.1em] text-white/80">{{ cacheProgress ? "Caching tiles" : "Rendering" }}</div>
+          </div>
         </AspectRatio>
       </div>
     </div>
@@ -446,17 +453,29 @@ onBeforeUnmount(() => {
 
       <!-- Rendering -->
       <template v-else-if="phase === 'rendering'">
-        <div class="h-0.5 w-full overflow-hidden rounded-full bg-foreground/15">
-          <div class="h-full rounded-full bg-foreground/80 transition-[width]" :style="{ width: (progress.done / progress.total) * 100 + '%' }" />
-        </div>
-        <div class="mt-2.5 flex items-baseline justify-between">
-          <span class="text-[12px] font-semibold tabular-nums text-foreground">
-            Frame {{ progress.done.toLocaleString() }} / {{ progress.total.toLocaleString() }} ·
-            {{ Math.round((progress.done / progress.total) * 100) }}%
-          </span>
-          <span v-if="etaSec !== null" class="text-[11px] tabular-nums text-muted-foreground">~{{ formatDuration(etaSec) }} left</span>
-        </div>
-        <div class="mt-0.5 text-[11px] text-muted-foreground">Keep this tab open and visible — rendering pauses in the background.</div>
+        <!-- Pre-warm: load the flyover's tiles into cache so the render runs faster -->
+        <template v-if="cacheProgress">
+          <div class="h-0.5 w-full overflow-hidden rounded-full bg-foreground/15">
+            <div class="h-full rounded-full bg-foreground/80 transition-[width]" :style="{ width: (cacheProgress.done / cacheProgress.total) * 100 + '%' }" />
+          </div>
+          <div class="mt-2.5 text-[12px] font-semibold tabular-nums text-foreground">
+            Caching map tiles… {{ Math.round((cacheProgress.done / cacheProgress.total) * 100) }}%
+          </div>
+          <div class="mt-0.5 text-[11px] text-muted-foreground">Pre-loading imagery so the render runs faster.</div>
+        </template>
+        <template v-else>
+          <div class="h-0.5 w-full overflow-hidden rounded-full bg-foreground/15">
+            <div class="h-full rounded-full bg-foreground/80 transition-[width]" :style="{ width: (progress.done / progress.total) * 100 + '%' }" />
+          </div>
+          <div class="mt-2.5 flex items-baseline justify-between">
+            <span class="text-[12px] font-semibold tabular-nums text-foreground">
+              Frame {{ progress.done.toLocaleString() }} / {{ progress.total.toLocaleString() }} ·
+              {{ Math.round((progress.done / progress.total) * 100) }}%
+            </span>
+            <span v-if="etaSec !== null" class="text-[11px] tabular-nums text-muted-foreground">~{{ formatDuration(etaSec) }} left</span>
+          </div>
+          <div class="mt-0.5 text-[11px] text-muted-foreground">Keep this tab open and visible — rendering pauses in the background.</div>
+        </template>
         <Button variant="secondary" size="sm" class="mt-3 self-start" @click="cancel">Cancel</Button>
       </template>
 

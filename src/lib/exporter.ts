@@ -1,4 +1,4 @@
-import type { Map as MapboxMap } from "mapbox-gl"
+import type { Map as MapLibreMap } from "maplibre-gl"
 import { ArrayBufferTarget, Muxer } from "mp4-muxer"
 import { cameraAt, type Keyframe } from "./keyframes"
 import type { RouteMedia } from "@/composables/useRoute"
@@ -157,7 +157,7 @@ export function estimateTotalSec(inputs: Pick<ExportInputs, "media" | "playEnd" 
 
 // ---- Render loop ------------------------------------------------------------
 
-function mapSettled(map: MapboxMap, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+function mapSettled(map: MapLibreMap, timeoutMs: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(timer)
@@ -241,7 +241,7 @@ function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
 
 /** The DOM route marker isn't in the GL canvas — redraw it (orange-500 dot,
  * white ring) at the projected route position. */
-function drawRouteDot(ctx: CanvasRenderingContext2D, map: MapboxMap, inputs: ExportInputs, routeSec: number, W: number, H: number) {
+function drawRouteDot(ctx: CanvasRenderingContext2D, map: MapLibreMap, inputs: ExportInputs, routeSec: number, W: number, H: number) {
   const pos = inputs.routePointAt(Math.min(routeSec / inputs.routeDurationSec, 1))
   if (!pos) return
   const p = map.project(pos)
@@ -263,7 +263,7 @@ function drawRouteDot(ctx: CanvasRenderingContext2D, map: MapboxMap, inputs: Exp
 }
 
 /** Draw the media thumbnails as DOM-style map markers at their route positions. */
-function drawMediaMarkers(ctx: CanvasRenderingContext2D, map: MapboxMap, inputs: ExportInputs, plan: ExportPlan, W: number, H: number) {
+function drawMediaMarkers(ctx: CanvasRenderingContext2D, map: MapLibreMap, inputs: ExportInputs, plan: ExportPlan, W: number, H: number) {
   const cw = map.getContainer().clientWidth
   const k = cw > 0 ? W / cw : 1
   const scale = Math.min(W, H) / 390
@@ -373,8 +373,41 @@ function drawMediaFrame(
   ctx.restore()
 }
 
+/** Pre-load every tile the encode loop will touch so rendering doesn't stall on
+ * the network (and so Fast mode's single-frame capture isn't soft): fly the whole
+ * camera path once at a coarse stride, await idle, discard output. Warms both
+ * MapLibre's in-memory tile cache and the browser HTTP cache. Adjacent samples
+ * overlap heavily (a tile footprint dwarfs the camera step), so ~200 samples
+ * cover the route regardless of frame count. */
+async function prewarmTiles(
+  map: MapLibreMap,
+  plan: ExportPlan,
+  inputs: ExportInputs,
+  signal: AbortSignal,
+  onProgress?: (done: number, total: number) => void,
+): Promise<void> {
+  const stride = Math.max(1, Math.ceil(plan.totalFrames / 200))
+  const times: number[] = []
+  for (const seg of plan.segments) {
+    if (seg.kind === "flyover") {
+      for (let f = 0; f < seg.frames; f += stride) times.push(seg.fromSec + ((seg.toSec - seg.fromSec) * f) / seg.frames)
+    } else {
+      times.push(seg.atSec) // the dwell's framed view
+    }
+  }
+  for (let i = 0; i < times.length; i++) {
+    if (signal.aborted) throw new DOMException("Export cancelled", "AbortError")
+    const cam = cameraAt(inputs.keyframes, times[i])
+    if (cam) {
+      map.jumpTo({ center: [cam.lng, cam.lat], zoom: cam.zoom, bearing: cam.bearing, pitch: cam.pitch })
+      await mapSettled(map, 8_000, signal) // idle = tiles for this view are in; timeout keeps a stalled tile from hanging
+    }
+    onProgress?.(i + 1, times.length)
+  }
+}
+
 export async function renderExport(opts: {
-  map: MapboxMap
+  map: MapLibreMap
   plan: ExportPlan
   settings: ExportSettings
   inputs: ExportInputs
@@ -382,6 +415,7 @@ export async function renderExport(opts: {
   fastMode?: boolean
   onFrame?: (canvas: HTMLCanvasElement) => void
   onProgress?: (done: number, total: number) => void
+  onPrewarm?: (done: number, total: number) => void
 }): Promise<Blob> {
   const { map, plan, settings, inputs, signal } = opts
   const { width: W, height: H, fps } = settings
@@ -445,16 +479,20 @@ export async function renderExport(opts: {
     // stays dormant and 'idle' never re-fires — settle once, then skip the
     // wait or every remaining frame burns the full timeout.
     if (cam || firstMapFrame) {
-      if (opts.fastMode && !firstMapFrame) {
-        await new Promise((r) => requestAnimationFrame(r))
-      } else {
-        await mapSettled(map, firstMapFrame ? 15_000 : 3_000, signal)
-      }
+      // Always wait for this view's tiles to finish before capturing — pre-warm
+      // makes 'idle' fire almost immediately, so this stays fast while never
+      // baking a half-loaded (blurry over-zoomed) tile into a frame. Fast mode
+      // just uses a shorter ceiling before giving up on a genuinely stalled tile.
+      await mapSettled(map, firstMapFrame ? 15_000 : opts.fastMode ? 1_500 : 3_000, signal)
     }
     firstMapFrame = false
   }
 
   try {
+    // Warm the tile caches before encoding so the frame loop reads from cache
+    // instead of the network — the whole render runs faster and stays sharp.
+    await prewarmTiles(map, plan, inputs, signal, opts.onPrewarm)
+
     for (const seg of plan.segments) {
       if (seg.kind === "flyover") {
         for (let f = 0; f < seg.frames; f++) {

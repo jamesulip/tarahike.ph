@@ -31,13 +31,6 @@ async function remove(id: string) {
 
 const km = (m: number) => `${(m / 1000).toFixed(1)} km`
 const when = (ts: number) => new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" })
-const thumb = (s: NonNullable<StoredProject["summary"]>) =>
-  `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/static/` +
-  `${s.lon.toFixed(4)},${s.lat.toFixed(4)},11,0/112x112` +
-  `?access_token=${import.meta.env.VITE_MAPBOX_TOKEN}&attribution=false&logo=false`
-function hideImg(e: Event) {
-  ;(e.target as HTMLElement).style.display = "none"
-}
 </script>
 
 <template>
@@ -77,9 +70,8 @@ function hideImg(e: Event) {
           class="flex cursor-pointer items-center gap-3 rounded-[14px] border border-border bg-card p-2.5 transition-colors hover:bg-muted/50"
           @click="open(p)"
         >
-          <div class="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-muted text-muted-foreground">
-            <img v-if="p.summary" :src="thumb(p.summary)" alt="" class="size-full object-cover" @error="hideImg">
-            <RouteIcon v-else :size="20" />
+          <div class="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-gradient-to-br from-[#2e4a3a] to-[#0f231a] text-white/80">
+            <RouteIcon :size="20" />
           </div>
           <div class="min-w-0 flex-1">
             <div class="truncate text-[13px] font-semibold text-foreground">{{ p.name }}</div>

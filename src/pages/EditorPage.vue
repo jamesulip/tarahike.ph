@@ -9,8 +9,8 @@
 // scrub — otherwise the map is free for the user to set up the next keyframe.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRouter } from "vue-router"
-import mapboxgl from "mapbox-gl"
-import "mapbox-gl/dist/mapbox-gl.css"
+import maplibregl from "maplibre-gl"
+import "maplibre-gl/dist/maplibre-gl.css"
 import { ChevronDown, ChevronLeft, Image as ImageIcon, Pause, Play, Plus, Redo2, Trash2, Undo2, Video as VideoIcon, X } from "@lucide/vue"
 import { AspectRatio } from "@/components/ui/aspect-ratio"
 import { Button } from "@/components/ui/button"
@@ -27,6 +27,7 @@ import {
 import { Slider } from "@/components/ui/slider"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { cameraAt, type Keyframe } from "@/lib/keyframes"
+import { SATELLITE_STYLE, addTerrainAndSky } from "@/lib/basemap"
 import { CAMERA_PRESETS, MANUAL_PRESET } from "@/lib/presets"
 import { activeProjectId, deleteProject as removeProject } from "@/composables/usePersistence"
 import {
@@ -69,9 +70,9 @@ const hasTime = telemetryForTrack(gpxTrack).hasTime // speed widget needs GPX ti
 
 const mapContainer = ref<HTMLDivElement>()
 const trackEl = ref<HTMLDivElement>()
-let map: mapboxgl.Map | undefined
-let marker: mapboxgl.Marker | undefined
-const mediaMarkers = new Map<number, mapboxgl.Marker>()
+let map: maplibregl.Map | undefined
+let marker: maplibregl.Marker | undefined
+const mediaMarkers = new Map<number, maplibregl.Marker>()
 
 // Lucide image/video glyphs for media map markers (markers are plain DOM).
 const PHOTO_GLYPH =
@@ -158,20 +159,10 @@ const ruler = computed(() => {
   return ticks
 })
 
-// Filmstrip lane: static-map thumbnails at evenly spaced route points. Nine
-// tiny fetches per visit (browser-cached); a failed load just hides the frame.
-const filmstrip = Array.from({ length: 9 }, (_, i) => {
-  const pts = gpxTrack.points
-  const p = pts[Math.round((i / 8) * (pts.length - 1))]
-  return (
-    `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/static/` +
-    `${p.lon.toFixed(4)},${p.lat.toFixed(4)},11,0/76x60` +
-    `?access_token=${import.meta.env.VITE_MAPBOX_TOKEN}&attribution=false&logo=false`
-  )
-})
-function hideImg(e: Event) {
-  ;(e.target as HTMLElement).style.display = "none"
-}
+// Filmstrip lane: nine decorative gradient tiles (keyless tiles have no static
+// image API, so the old satellite thumbnails are dropped) — the media dots ride
+// on top and the strip keeps its visual rhythm.
+const FILMSTRIP_TILES = 9
 
 // ---- Desktop keyboard shortcuts: space play/pause, ←/→ seek 5 s of video time, ⌘Z undo ----
 function seekBy(videoDelta: number) {
@@ -330,7 +321,7 @@ function syncMediaMarkers() {
       playback.timeSec = now.t
       openMedia(now.m)
     })
-    mediaMarkers.set(s.m.id, new mapboxgl.Marker({ element: mEl, anchor: "bottom" }).setLngLat(pos).addTo(map))
+    mediaMarkers.set(s.m.id, new maplibregl.Marker({ element: mEl, anchor: "bottom" }).setLngLat(pos).addTo(map))
   }
 }
 watch(mediaStops, syncMediaMarkers)
@@ -376,7 +367,7 @@ function onKeydown(e: KeyboardEvent) {
     return
   }
   // Leave keys alone when an interactive element owns them (incl. the map canvas).
-  if (t?.closest("input, textarea, select, button, [contenteditable], .mapboxgl-canvas, [role=menu]")) return
+  if (t?.closest("input, textarea, select, button, [contenteditable], .maplibregl-canvas, [role=menu]")) return
   if (e.code === "Space") {
     e.preventDefault()
     togglePlay()
@@ -529,24 +520,21 @@ function scrubEnd() {
 onMounted(() => {
   initTimeline(preset.value.key)
 
-  mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN
-  map = new mapboxgl.Map({
+  map = new maplibregl.Map({
     container: mapContainer.value!,
-    style: "mapbox://styles/mapbox/satellite-streets-v12",
+    style: SATELLITE_STYLE,
     center: [gpxTrack.points[0].lon, gpxTrack.points[0].lat],
     zoom: 13,
     pitch: 60,
     attributionControl: false,
-    antialias: true,
+    canvasContextAttributes: { antialias: true },
   })
   mapRef.value = map
 
   map.on("load", () => {
     if (!map) return
     map.resize()
-    map.addSource("dem", { type: "raster-dem", url: "mapbox://mapbox.mapbox-terrain-dem-v1", tileSize: 512, maxzoom: 14 })
-    map.setTerrain({ source: "dem", exaggeration: 1.2 })
-    map.setFog({ range: [0.5, 10], color: "#dce8df", "horizon-blend": 0.3 })
+    addTerrainAndSky(map)
     map.addSource("route", {
       type: "geojson",
       data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: gpxTrack.points.map((p) => [p.lon, p.lat]) } },
@@ -562,7 +550,7 @@ onMounted(() => {
     // Route position marker (same as gpx-route-test).
     const el = document.createElement("div")
     el.className = "h-3.5 w-3.5 rounded-full border-2 border-white bg-orange-500 shadow-md"
-    marker = new mapboxgl.Marker({ element: el }).setLngLat([gpxTrack.points[0].lon, gpxTrack.points[0].lat]).addTo(map)
+    marker = new maplibregl.Marker({ element: el }).setLngLat([gpxTrack.points[0].lon, gpxTrack.points[0].lat]).addTo(map)
 
     syncMediaMarkers()
 
@@ -944,15 +932,11 @@ async function deleteProject() {
         <!-- Filmstrip — static-map thumbnails along the route, media stops as dots -->
         <div class="relative">
           <div class="flex h-[30px] gap-0.5 overflow-hidden rounded-[6px] bg-muted">
-            <img
-              v-for="(src, i) in filmstrip"
+            <div
+              v-for="i in FILMSTRIP_TILES"
               :key="i"
-              :src="src"
-              alt=""
-              draggable="false"
-              class="pointer-events-none h-full min-w-0 flex-1 object-cover"
-              @error="hideImg"
-            >
+              class="pointer-events-none h-full min-w-0 flex-1 bg-gradient-to-br from-[#2e4a3a] to-[#0f231a]"
+            />
           </div>
           <!-- Media dots: tap = open the shot, drag = re-place it on the route -->
           <div

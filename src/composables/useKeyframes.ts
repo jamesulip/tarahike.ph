@@ -1,5 +1,5 @@
 import { computed, reactive, ref, shallowRef } from "vue"
-import type { Map as MapboxMap } from "mapbox-gl"
+import type { Map as MapLibreMap } from "maplibre-gl"
 import { track } from "./useRoute"
 import { resampleByDistance, SPEED_MS } from "@/lib/camera"
 import { generateKeyframes, type CinematicPreset, type Keyframe } from "@/lib/keyframes"
@@ -7,7 +7,7 @@ import { generateKeyframes, type CinematicPreset, type Keyframe } from "@/lib/ke
 // Shared keyframe/playback state for the editor (ported from
 // gpx-route-test/src/composables/useKeyframes.ts). The map instance is exposed
 // here so the editor UI can capture / drive the camera without prop-drilling.
-export const mapRef = shallowRef<MapboxMap>()
+export const mapRef = shallowRef<MapLibreMap>()
 export const keyframes = ref<Keyframe[]>([])
 
 export const playback = reactive({
