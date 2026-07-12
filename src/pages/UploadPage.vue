@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from "vue"
+// Project setup — the new-project flow (draft: import GPX + media, then Create)
+// and, for an already-created project, the place to rename it or swap its media.
+import { computed, onMounted, ref, watch } from "vue"
 import { useRouter } from "vue-router"
-import { ArrowRight, Image as ImageIcon, Mountain, Route, Video, X } from "@lucide/vue"
+import { ArrowRight, ChevronLeft, Image as ImageIcon, Mountain, Route, Video, X } from "@lucide/vue"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dropzone } from "@/components/ui/dropzone"
@@ -9,12 +11,23 @@ import { PresetChip } from "@/components/ui/preset-chip"
 import { trackStats } from "@/lib/gpx"
 import { CAMERA_PRESETS } from "@/lib/presets"
 import { PRESET_ICON } from "@/lib/presetIcons"
-import { addMedia, gpxError, importGpx, media, mediaUrl, removeMedia, resetRoute, track } from "@/composables/useRoute"
+import { addMedia, discardRoute, gpxError, importGpx, media, mediaUrl, removeMedia, track } from "@/composables/useRoute"
+import { activeProjectId, createProject, ensureDraft, projectName } from "@/composables/usePersistence"
 
 const router = useRouter()
 const dragging = ref(false)
 const gpxInput = ref<HTMLInputElement>()
 const mediaInput = ref<HTMLInputElement>()
+
+// Draft until Create; a created project autosaves and the button becomes Continue.
+const created = computed(() => !!activeProjectId.value)
+
+onMounted(ensureDraft)
+
+// Prefill the name from the track once, but never overwrite a user's edit.
+watch(track, (t) => {
+  if (t && !projectName.value) projectName.value = t.name
+})
 
 const placed = computed(() => media.value.filter((m) => m.distanceM !== null).length)
 
@@ -36,7 +49,12 @@ function onDrop(e: DragEvent) {
 function km(m: number) {
   return `at ${(m / 1000).toFixed(1)} km`
 }
-function goPreview() {
+function goHome() {
+  router.push({ name: "projects" })
+}
+/** Create the project (first time through), then on to preset choice. */
+async function finish() {
+  if (!created.value) await createProject()
   router.push({ name: "preview" })
 }
 </script>
@@ -44,10 +62,17 @@ function goPreview() {
 <template>
   <div class="flex min-h-screen w-full flex-col bg-background">
     <!-- Title -->
-    <div class="shrink-0 px-5 pt-4 pb-3.5 text-center">
-      <div class="font-serif text-[18px] font-bold text-foreground">New route</div>
+    <div class="relative shrink-0 px-5 pt-4 pb-3.5 text-center">
+      <button
+        class="absolute left-4 top-4 flex size-8 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-accent"
+        aria-label="All projects"
+        @click="goHome"
+      >
+        <ChevronLeft :size="16" />
+      </button>
+      <div class="font-serif text-[18px] font-bold text-foreground">{{ created ? "Edit project" : "New project" }}</div>
       <div class="mt-0.5 text-[12px] text-muted-foreground">
-        {{ track ? "Step 2 of 2 — add photos and videos" : "Step 1 of 2 — load a GPX file" }}
+        {{ track ? "Step 2 of 2 — name it, add photos and videos" : "Step 1 of 2 — load a GPX file" }}
       </div>
     </div>
 
@@ -86,10 +111,10 @@ function goPreview() {
 
         <div class="mt-auto py-5">
           <div class="mb-3 text-center text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
-            7 camera presets you'll get to choose
+            {{ CAMERA_PRESETS.length }} camera presets you'll get to choose
           </div>
-          <div class="grid grid-cols-7 gap-1.5">
-            <PresetChip v-for="p in CAMERA_PRESETS" :key="p.key" :icon="PRESET_ICON[p.key]" :label="p.name" />
+          <div class="flex flex-wrap justify-center gap-x-2.5 gap-y-2">
+            <PresetChip v-for="p in CAMERA_PRESETS" :key="p.key" :icon="PRESET_ICON[p.key]" :label="p.name" class="w-11" />
           </div>
         </div>
       </template>
@@ -104,8 +129,17 @@ function goPreview() {
             <div class="text-[12px] font-semibold text-foreground">{{ track.name }}</div>
             <div class="text-[11px] text-muted-foreground">{{ stats }}</div>
           </div>
-          <button class="text-[11.5px] font-semibold text-primary transition-colors hover:text-primary/80 active:scale-[0.96]" @click="resetRoute">Change</button>
+          <button class="text-[11.5px] font-semibold text-primary transition-colors hover:text-primary/80 active:scale-[0.96]" @click="discardRoute">Change</button>
         </div>
+
+        <!-- Project name (prefilled from the track) -->
+        <input
+          v-model="projectName"
+          type="text"
+          placeholder="Name this project"
+          aria-label="Project name"
+          class="mt-3 w-full rounded-[10px] border border-border bg-card px-3.5 py-2.5 font-serif text-[15px] font-bold text-foreground outline-none transition-colors placeholder:font-sans placeholder:text-[13px] placeholder:font-normal placeholder:text-muted-foreground focus:border-primary"
+        >
 
         <div class="mt-4">
           <div class="mb-2 flex items-baseline justify-between">
@@ -157,8 +191,8 @@ function goPreview() {
         </div>
 
         <div class="mt-auto py-5">
-          <Button variant="primary" class="w-full" @click="goPreview">
-            {{ media.length ? "Continue" : "Continue without media" }}
+          <Button variant="primary" class="w-full" @click="finish">
+            {{ created ? (media.length ? "Continue" : "Continue without media") : "Create project" }}
             <ArrowRight :size="15" />
           </Button>
         </div>

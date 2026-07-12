@@ -1,7 +1,7 @@
 import { reactive, ref } from "vue"
 import { alignByLocation, alignByTime, cumulativeDistances, parseGpx, type GpxTrack } from "@/lib/gpx"
 import { readExif } from "@/lib/exif"
-import { clearMediaBlobs, deleteMediaBlob, loadMediaBlob, saveMediaBlob } from "@/lib/projectStore"
+import { clearActiveMediaBlobs, deleteMediaBlob, loadMediaBlob, saveMediaBlob } from "@/lib/projectStore"
 
 export interface RouteMedia {
   id: number
@@ -138,6 +138,8 @@ export function placeMedia(id: number, progress: number) {
   m.distanceM = p * (cum[cum.length - 1] ?? 0)
 }
 
+/** Clear the in-memory route state only (used when switching projects — the
+ * stored blobs of the previous project must survive). */
 export function resetRoute() {
   track.value = null
   media.value = []
@@ -146,7 +148,13 @@ export function resetRoute() {
   for (const url of mediaUrls.values()) URL.revokeObjectURL(url)
   mediaUrls.clear()
   mediaLoads.clear()
-  clearMediaBlobs().catch(() => {
+}
+
+/** Throw away the current route AND its stored media (the "Change" button —
+ * swapping the GPX discards the media aligned to it). */
+export function discardRoute() {
+  resetRoute()
+  clearActiveMediaBlobs().catch(() => {
     // storage unavailable — nothing to clear
   })
 }

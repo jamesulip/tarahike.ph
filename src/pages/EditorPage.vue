@@ -2,8 +2,9 @@
 // Keyframe editor — Screen 3. Interactive map on top (frame the shot by hand),
 // solid cream dock below with a multi-track timeline (design source:
 // ui_kits/app/timeline-variations.html, variant A): ruler, camera lane with
-// keyframe diamonds, duration lane (video length), filmstrip of static-map
-// thumbnails, one playhead crossing all lanes. Presets pre-fill the timeline;
+// keyframe diamonds, filmstrip of static-map thumbnails, one playhead crossing
+// all lanes; aspect + video-duration dropdowns live in the toolbar. Presets
+// pre-fill the timeline;
 // Manual starts it empty. Camera only follows the spline during playback or a
 // scrub — otherwise the map is free for the user to set up the next keyframe.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
@@ -15,6 +16,7 @@ import { AspectRatio } from "@/components/ui/aspect-ratio"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -26,7 +28,7 @@ import { Slider } from "@/components/ui/slider"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { cameraAt, type Keyframe } from "@/lib/keyframes"
 import { CAMERA_PRESETS, MANUAL_PRESET } from "@/lib/presets"
-import { clearProject } from "@/lib/projectStore"
+import { activeProjectId, deleteProject as removeProject } from "@/composables/usePersistence"
 import {
   addKeyframe,
   beginKeyframeDrag,
@@ -55,10 +57,15 @@ import {
   videoSec,
 } from "@/composables/useKeyframes"
 import { media, mediaFileUrl, placeMedia, presetIdx, resetRoute, track, type RouteMedia } from "@/composables/useRoute"
+import { ASPECTS, aspectKey, fitRatio, resetOverlays, toggleWidget, widgets, type AspectKey } from "@/composables/useOverlays"
+import { WIDGET_META, type WidgetKind } from "@/lib/overlayWidgets"
+import { telemetryForTrack } from "@/lib/telemetry"
+import OverlayLayer from "@/components/OverlayLayer.vue"
 
 const router = useRouter()
 const gpxTrack = track.value! // guaranteed by the router guard
 const preset = computed(() => CAMERA_PRESETS[presetIdx.value] ?? MANUAL_PRESET)
+const hasTime = telemetryForTrack(gpxTrack).hasTime // speed widget needs GPX timestamps
 
 const mapContainer = ref<HTMLDivElement>()
 const trackEl = ref<HTMLDivElement>()
@@ -79,29 +86,55 @@ let scrubbing = false
 
 const progressPct = computed(() => (playback.timeSec / timelineSec.value) * 100)
 
-// Duration control: pick the finished video's length and the clock rate
+// Duration control: type the finished video's length and the clock rate
 // derives from it (playbackRate = route time / videoSec), so camera and marker
 // compress together. All visible times divide by the rate — what you read is
-// what the video will run. Real time (null) plays at the 16 m/s marker pace.
-const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 300]
+// what the video will run. Accepts `m:ss` or plain seconds; empty = real time
+// (the 16 m/s marker pace). Committed on Enter/blur; invalid input reverts.
 const fmtRate = (r: number) => `${r >= 10 ? Math.round(r) : Math.round(r * 10) / 10}×`
+const durationEditing = ref(false)
+const durationInput = ref("")
+
+/** "m:ss" or plain seconds → whole seconds (≥ 0), null when unparseable. */
+function parseDuration(text: string): number | null {
+  const m = text.match(/^(\d+):([0-5]?\d)$/)
+  const sec = m ? Number(m[1]) * 60 + Number(m[2]) : Number(text)
+  return Number.isFinite(sec) && sec >= 0 ? Math.round(sec) : null
+}
+
+function startDurationEdit(e: FocusEvent) {
+  durationEditing.value = true
+  durationInput.value = videoSec.value ? fmtTime(videoSec.value) : ""
+  ;(e.target as HTMLInputElement).select()
+}
+
+function commitDuration() {
+  durationEditing.value = false
+  const text = durationInput.value.trim()
+  if (!text) {
+    videoSec.value = null // empty = real time
+    return
+  }
+  const sec = parseDuration(text)
+  if (sec) videoSec.value = Math.min(sec, 3600) // invalid/zero just reverts to the shown value
+}
 
 // Frame aspect: letterbox the map viewport to the export aspect ratio so the
 // user frames keyframes against what the video will actually show. "Fit" uses
 // the viewport's own ratio (no letterbox). The map element never remounts —
 // only its box changes; the ResizeObserver picks that up via map.resize().
-const ASPECTS = [
-  { label: "Fit", name: "Screen", ratio: null },
-  { label: "9:16", name: "Portrait", ratio: 9 / 16 },
-  { label: "1:1", name: "Square", ratio: 1 },
-  { label: "16:9", name: "Landscape", ratio: 16 / 9 },
-] as const
-const aspectIdx = ref(0)
-const aspect = computed(() => ASPECTS[aspectIdx.value])
+// The selection lives in useOverlays (persisted) — the Export screen renders
+// at the same frame.
+const aspect = computed(() => ASPECTS.find((a) => a.key === aspectKey.value) ?? ASPECTS[0])
 
 const viewportEl = ref<HTMLDivElement>()
 const vpSize = ref({ w: 0, h: 0 })
 const frameRatio = computed(() => aspect.value.ratio ?? (vpSize.value.h > 0 ? vpSize.value.w / vpSize.value.h : 9 / 16))
+// Record what "Fit" resolves to HERE — the export renders that exact frame
+// instead of re-measuring its own (differently-chromed) viewport.
+watch(vpSize, ({ w, h }) => {
+  if (w > 0 && h > 0) fitRatio.value = w / h
+})
 // Widest frame that fits the viewport at the chosen ratio (height-capped).
 const frameWidth = computed(() => {
   const { w, h } = vpSize.value
@@ -433,6 +466,30 @@ function kfPointerUp() {
   dragKf = null
 }
 
+// Mark-to-time: the selected keyframe's time in the pill is an input — type an
+// exact m:ss (in video time, like every displayed time) and the diamond moves
+// there. One undo snapshot per commit; the playhead follows like a drag does.
+const kfTimeEditing = ref(false)
+const kfTimeInput = ref("")
+
+function startKfTimeEdit(e: FocusEvent) {
+  kfTimeEditing.value = true
+  kfTimeInput.value = selectedKf.value ? fmtTime(selectedKf.value.t / playbackRate.value) : ""
+  ;(e.target as HTMLInputElement).select()
+}
+
+function commitKfTime() {
+  kfTimeEditing.value = false
+  const kf = selectedKf.value
+  const sec = parseDuration(kfTimeInput.value.trim())
+  if (!kf || sec === null) return // invalid/empty reverts to the shown time
+  const t = Math.min(sec * playbackRate.value, timelineSec.value)
+  if (Math.abs(t - kf.t) < 0.01) return
+  beginKeyframeDrag()
+  moveKeyframe(kf.id, t)
+  playback.timeSec = t
+}
+
 function updateSelected() {
   if (selectedId.value !== null) updateKeyframe(selectedId.value)
 }
@@ -540,31 +597,32 @@ function goBack() {
   router.push({ name: "preview" })
 }
 function exportVideo() {
-  // ponytail: export screen (§4) not built yet — Export lands here until it exists.
+  router.push({ name: "export" })
 }
 
 // ---- Delete project (trash in the top bar, inline confirm) ----
 const confirmDelete = ref(false)
 async function deleteProject() {
   confirmDelete.value = false
-  resetTimeline()
-  resetRoute()
-  try {
-    await clearProject()
-  } catch {
-    // storage unavailable — in-memory state is already gone
+  if (activeProjectId.value) {
+    await removeProject(activeProjectId.value) // record + blobs + state reset
+  } else {
+    resetTimeline()
+    resetRoute()
+    resetOverlays()
   }
-  router.push({ name: "upload" })
+  router.push({ name: "projects" })
 }
 </script>
 
 <template>
   <div class="relative h-screen w-full overflow-hidden bg-card">
     <!-- Map viewport (interactive — frame shots by hand), letterboxed to the frame aspect -->
-    <div ref="viewportEl" class="absolute inset-x-0 top-0 bottom-[278px] flex items-center justify-center bg-black">
+    <div ref="viewportEl" class="absolute inset-x-0 top-0 bottom-[248px] flex items-center justify-center bg-black">
       <div :style="{ width: frameWidth }">
         <AspectRatio :ratio="frameRatio">
           <div ref="mapContainer" class="size-full" />
+          <OverlayLayer />
         </AspectRatio>
       </div>
       <div class="pointer-events-none absolute inset-x-0 top-0 h-[110px] bg-gradient-to-b from-black/50 to-transparent" />
@@ -680,9 +738,21 @@ async function deleteProject() {
     <!-- Selected keyframe actions -->
     <div
       v-if="selectedKf"
-      class="absolute bottom-[290px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] py-1 pl-3 pr-1 text-[11px] font-medium text-white backdrop-blur"
+      class="absolute bottom-[260px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] py-1 pl-3 pr-1 text-[11px] font-medium text-white backdrop-blur"
     >
-      <span>Keyframe · {{ displayTime(selectedKf.t) }}</span>
+      <span>Keyframe ·</span>
+      <input
+        :value="kfTimeEditing ? kfTimeInput : displayTime(selectedKf.t)"
+        type="text"
+        inputmode="numeric"
+        aria-label="Keyframe time"
+        title="Type m:ss to move this keyframe"
+        class="w-11 rounded-full bg-white/15 px-1.5 py-0.5 text-center text-[11px] font-semibold tabular-nums text-white outline-none transition-shadow focus:ring-2 focus:ring-white/40"
+        @input="kfTimeInput = ($event.target as HTMLInputElement).value"
+        @focus="startKfTimeEdit"
+        @blur="commitKfTime"
+        @keydown.enter="($event.target as HTMLInputElement).blur()"
+      >
       <button class="rounded-full px-2.5 py-0.5 font-semibold" title="Replace with the current view" @click="updateSelected">Update</button>
       <button class="rounded-full px-2.5 py-0.5 text-red-300" @click="removeSelected">Remove</button>
       <button class="flex size-5 items-center justify-center rounded-full text-white/70" aria-label="Deselect" @click="selectedId = null">
@@ -691,7 +761,7 @@ async function deleteProject() {
     </div>
 
     <!-- Dock — multi-track timeline (design: timeline-variations §A) -->
-    <div class="absolute inset-x-0 bottom-0 z-20 flex h-[278px] flex-col border-t border-border bg-card px-4 pt-3">
+    <div class="absolute inset-x-0 bottom-0 z-20 flex h-[248px] flex-col border-t border-border bg-card px-4 pt-3">
       <div class="mx-auto flex w-full max-w-3xl flex-1 flex-col">
       <!-- Toolbar -->
       <div class="flex items-center gap-2">
@@ -733,14 +803,52 @@ async function deleteProject() {
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start">
             <DropdownMenuLabel>Frame</DropdownMenuLabel>
-            <DropdownMenuRadioGroup :model-value="String(aspectIdx)" @update:model-value="(v) => (aspectIdx = Number(v))">
-              <DropdownMenuRadioItem v-for="(a, i) in ASPECTS" :key="a.label" :value="String(i)">
+            <DropdownMenuRadioGroup :model-value="aspectKey" @update:model-value="(v) => (aspectKey = v as AspectKey)">
+              <DropdownMenuRadioItem v-for="a in ASPECTS" :key="a.key" :value="a.key">
                 <span class="w-9 tabular-nums">{{ a.label }}</span>
                 <span class="text-muted-foreground">{{ a.name }}</span>
               </DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
+        <!-- Data overlays: toggle the widgets baked into the frame (and the export) -->
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            class="flex h-[30px] items-center gap-1 rounded-[9px] bg-muted px-2.5 text-[12px] font-semibold text-foreground transition-colors hover:bg-accent"
+            title="Data overlays on the video"
+          >
+            Data
+            <ChevronDown :size="12" class="text-muted-foreground" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start">
+            <DropdownMenuLabel>Data on video</DropdownMenuLabel>
+            <DropdownMenuCheckboxItem
+              v-for="w in widgets"
+              :key="w.kind"
+              :model-value="w.visible"
+              :disabled="WIDGET_META[w.kind].requiresTime && !hasTime"
+              @select.prevent
+              @update:model-value="toggleWidget(w.kind as WidgetKind)"
+            >
+              {{ WIDGET_META[w.kind].label }}
+              <span v-if="WIDGET_META[w.kind].requiresTime && !hasTime" class="text-muted-foreground">no timestamps</span>
+            </DropdownMenuCheckboxItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <!-- Video duration — type m:ss or seconds; empty = real time -->
+        <input
+          :value="durationEditing ? durationInput : videoSec ? fmtTime(videoSec) : ''"
+          type="text"
+          inputmode="numeric"
+          :placeholder="fmtTime(playEnd)"
+          aria-label="Video duration"
+          :title="videoSec ? `Video runs ${fmtTime(videoSec)} — ${fmtRate(playbackRate)} route speed` : 'Video runs the route in real time — type m:ss to compress it'"
+          class="h-[30px] w-14 rounded-[9px] bg-muted px-2 text-center text-[12px] font-semibold tabular-nums text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/40"
+          @input="durationInput = ($event.target as HTMLInputElement).value"
+          @focus="startDurationEdit"
+          @blur="commitDuration"
+          @keydown.enter="($event.target as HTMLInputElement).blur()"
+        >
         <!-- Unplaced media (no GPS/timestamp): scrub to the spot, then place -->
         <DropdownMenu v-if="unplaced.length">
           <DropdownMenuTrigger
@@ -823,38 +931,6 @@ async function deleteProject() {
             />
           </div>
         </div>
-
-        <!-- Duration lane — fill maps video length vs real time; tap to change it -->
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            class="relative mb-2 block h-[22px] w-full overflow-hidden rounded-[6px] bg-muted text-left transition-colors hover:bg-accent"
-            :title="videoSec ? `Video runs ${fmtTime(videoSec)} — ${fmtRate(playbackRate)} route speed` : 'Video runs the route in real time'"
-            @pointerdown.stop
-          >
-            <div
-              class="absolute inset-y-0 left-0 bg-gradient-to-r from-[var(--accent-tint)] to-transparent"
-              :style="{ width: `max(${videoSec ? Math.min((videoSec / playEnd) * 100, 100) : 100}%, 24px)` }"
-            />
-            <span class="pointer-events-none absolute left-1.5 top-1/2 -translate-y-1/2 text-[8px] font-semibold uppercase tracking-[0.08em] text-muted-foreground mix-blend-multiply">Duration</span>
-            <span class="pointer-events-none absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5 text-[10px] font-semibold tabular-nums text-foreground">
-              {{ videoSec ? fmtTime(videoSec) : fmtTime(playEnd) }}
-              <ChevronDown :size="10" class="text-muted-foreground" />
-            </span>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="end" class="max-h-64 overflow-y-auto">
-            <DropdownMenuLabel>Video duration</DropdownMenuLabel>
-            <DropdownMenuRadioGroup :model-value="String(videoSec ?? 'real')" @update:model-value="(v) => (videoSec = v === 'real' ? null : Number(v))">
-              <DropdownMenuRadioItem value="real">
-                <span class="w-10 tabular-nums">{{ fmtTime(playEnd) }}</span>
-                <span class="text-muted-foreground">Real time</span>
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem v-for="d in DURATIONS" :key="d" :value="String(d)">
-                <span class="w-10 tabular-nums">{{ fmtTime(d) }}</span>
-                <span class="tabular-nums text-muted-foreground">{{ fmtRate(playEnd / d) }}</span>
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
 
         <!-- Filmstrip — static-map thumbnails along the route, media stops as dots -->
         <div class="relative">
