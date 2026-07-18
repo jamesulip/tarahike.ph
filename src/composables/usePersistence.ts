@@ -1,5 +1,5 @@
 import { ref, watch } from "vue"
-import { gpxSource, hydrateRoute, media, presetIdx, resetRoute, track } from "./useRoute"
+import { basemapKey, gpxSource, hydrateRoute, media, presetIdx, resetRoute, track } from "./useRoute"
 import { density, hydrateTimeline, keyframes, resetTimeline, timelineSnapshot, videoSec } from "./useKeyframes"
 import { aspectKey, fitRatio, hydrateOverlays, overlaySnapshot, resetOverlays, widgets } from "./useOverlays"
 import {
@@ -14,6 +14,7 @@ import {
   type StoredProject,
 } from "@/lib/projectStore"
 import { trackStats } from "@/lib/gpx"
+import { DEFAULT_BASEMAP } from "@/lib/basemap"
 import { CAMERA_PRESETS, MANUAL_PRESET } from "@/lib/presets"
 
 // Project manager. The user keeps multiple projects in IndexedDB; exactly one
@@ -70,7 +71,7 @@ function presetIndexOf(p: StoredProject): number {
 
 function applyProject(p: StoredProject) {
   setMediaScope(p.id)
-  hydrateRoute(p.gpxText, p.gpxName, p.media, presetIndexOf(p))
+  hydrateRoute(p.gpxText, p.gpxName, p.media, presetIndexOf(p), p.basemapKey)
   hydrateTimeline({ key: p.timelineKey, keyframes: p.keyframes, density: p.density, videoSec: p.videoSec ?? null })
   hydrateOverlays(p.overlays, p.aspectKey, p.fitRatio)
   activeProjectId.value = p.id
@@ -113,6 +114,7 @@ export function startDraft() {
   projectName.value = ""
   createdAt = 0
   presetIdx.value = 0 // fresh projects start on Follow, not the last project's pick
+  basemapKey.value = DEFAULT_BASEMAP
   resetTimeline()
   resetRoute()
   resetOverlays()
@@ -141,6 +143,7 @@ function snapshotRecord(): StoredProject | null {
     gpxName: src.name,
     presetIdx: presetIdx.value,
     presetKey: (CAMERA_PRESETS[presetIdx.value] ?? MANUAL_PRESET).key,
+    basemapKey: basemapKey.value,
     media: media.value.map((m) => ({ ...m })),
     timelineKey: timeline.key,
     keyframes: timeline.keyframes,
@@ -232,7 +235,7 @@ async function persist() {
 
 let timer: ReturnType<typeof setTimeout> | undefined
 watch(
-  [track, media, presetIdx, keyframes, density, videoSec, projectName, widgets, aspectKey, fitRatio],
+  [track, media, presetIdx, basemapKey, keyframes, density, videoSec, projectName, widgets, aspectKey, fitRatio],
   () => {
     if (hydrating) return
     clearTimeout(timer)

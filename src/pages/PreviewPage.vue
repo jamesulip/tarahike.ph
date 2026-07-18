@@ -29,8 +29,8 @@ import { CAMERA_PRESETS, MANUAL_PRESET } from "@/lib/presets"
 import { analyzeRoute, formatDistanceKm, formatDuration, formatElevation, sampleRouteAtT } from "@/lib/routeAnalysis"
 import { cameraAt, generateKeyframes, type CinematicPreset, type Keyframe } from "@/lib/keyframes"
 import { PRESET_ICON } from "@/lib/presetIcons"
-import { SATELLITE_STYLE, addTerrainAndSky } from "@/lib/basemap"
-import { media, presetIdx, track } from "@/composables/useRoute"
+import { BASEMAPS, addTerrainAndSky, basemapStyle } from "@/lib/basemap"
+import { basemapKey, media, presetIdx, track } from "@/composables/useRoute"
 
 const router = useRouter()
 
@@ -124,10 +124,26 @@ function projectPins() {
   pinPx.value = next
 }
 
+// Terrain + route line — everything a basemap swap wipes (markers are DOM, they survive).
+function addSceneLayers(m: maplibregl.Map) {
+  addTerrainAndSky(m)
+  m.addSource("route", {
+    type: "geojson",
+    data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: gpxTrack.points.map((p) => [p.lon, p.lat]) } },
+  })
+  m.addLayer({
+    id: "route-line",
+    type: "line",
+    source: "route",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#c1552e", "line-width": 3, "line-opacity": 0.85 },
+  })
+}
+
 onMounted(() => {
   const m = new maplibregl.Map({
     container: mapContainer.value!,
-    style: SATELLITE_STYLE,
+    style: basemapStyle(basemapKey.value),
     center: [gpxTrack.points[0].lon, gpxTrack.points[0].lat],
     zoom: 14,
     pitch: 60,
@@ -142,18 +158,7 @@ onMounted(() => {
   resizeObs.observe(mapContainer.value!)
   m.on("load", () => {
     m.resize()
-    addTerrainAndSky(m)
-    m.addSource("route", {
-      type: "geojson",
-      data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: gpxTrack.points.map((p) => [p.lon, p.lat]) } },
-    })
-    m.addLayer({
-      id: "route-line",
-      type: "line",
-      source: "route",
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": "#c1552e", "line-width": 3, "line-opacity": 0.85 },
-    })
+    addSceneLayers(m)
     // Route position marker (same as gpx-route-test).
     const el = document.createElement("div")
     el.className = "h-3.5 w-3.5 rounded-full border-2 border-white bg-orange-500 shadow-md"
@@ -162,6 +167,16 @@ onMounted(() => {
     ready = true
   })
   raf = requestAnimationFrame(tick)
+})
+
+// Swapping the basemap replaces the whole style — put terrain + route back once
+// the new one is in.
+watch(basemapKey, (k) => {
+  const m = map.value
+  if (!m) return
+  m.setTerrain(null) // detach first — a mid-swap render frame referencing the torn-down DEM throws in maplibre
+  m.setStyle(basemapStyle(k), { diff: false })
+  m.once("style.load", () => addSceneLayers(m))
 })
 
 // Switching preset regenerates the keyframe timeline for that shot style;
@@ -350,32 +365,56 @@ function continueFlow() {
       <DrawerContent class="mx-auto w-full max-w-md bg-card px-[18px] pb-6 sm:max-w-2xl">
         <DrawerHeader class="gap-0 px-0 pb-3.5 pt-2">
           <div class="flex items-center justify-between">
-            <DrawerTitle class="font-serif text-[16px] font-bold text-foreground">Choose camera style</DrawerTitle>
+            <DrawerTitle class="font-serif text-[16px] font-bold text-foreground">Choose style</DrawerTitle>
             <DrawerClose class="flex size-[30px] items-center justify-center rounded-full bg-muted text-foreground">
               <X :size="14" />
             </DrawerClose>
           </div>
         </DrawerHeader>
-        <div class="grid grid-cols-2 gap-2.5 overflow-y-auto pb-2 sm:grid-cols-3 lg:grid-cols-4">
-          <Card
-            v-for="(p, i) in GRID_PRESETS"
-            :key="p.key"
-            class="cursor-pointer gap-2 overflow-visible rounded-[14px] border-[1.5px] p-3 py-3 shadow-none ring-0 transition-all hover:scale-[1.03] active:scale-[0.98]"
-            :class="i === idx ? 'border-primary bg-[var(--accent-tint)]' : 'border-border bg-background hover:border-primary/50'"
-            @click="pickPreset(i)"
-          >
-            <div class="relative flex h-[84px] w-full items-center justify-center rounded-[8px] bg-gradient-to-br from-[#2e4a3a] to-[#0f231a] text-white">
-              <component :is="PRESET_ICON[p.key]" :size="22" class="drop-shadow" />
-              <span
-                v-if="i === idx"
-                class="absolute right-1.5 top-1.5 flex size-[18px] items-center justify-center rounded-full bg-primary text-primary-foreground"
-              >
-                <Check :size="11" />
-              </span>
-            </div>
-            <div class="text-[12.5px] font-bold text-foreground">{{ p.name }}</div>
-            <div class="text-[10.5px] leading-[1.35] text-muted-foreground">{{ p.desc }}</div>
-          </Card>
+        <div class="overflow-y-auto pb-2">
+          <div class="mb-2 text-[10px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">Camera</div>
+          <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+            <Card
+              v-for="(p, i) in GRID_PRESETS"
+              :key="p.key"
+              class="cursor-pointer gap-2 overflow-visible rounded-[14px] border-[1.5px] p-3 py-3 shadow-none ring-0 transition-all hover:scale-[1.03] active:scale-[0.98]"
+              :class="i === idx ? 'border-primary bg-[var(--accent-tint)]' : 'border-border bg-background hover:border-primary/50'"
+              @click="pickPreset(i)"
+            >
+              <div class="relative flex h-[84px] w-full items-center justify-center rounded-[8px] bg-gradient-to-br from-[#2e4a3a] to-[#0f231a] text-white">
+                <component :is="PRESET_ICON[p.key]" :size="22" class="drop-shadow" />
+                <span
+                  v-if="i === idx"
+                  class="absolute right-1.5 top-1.5 flex size-[18px] items-center justify-center rounded-full bg-primary text-primary-foreground"
+                >
+                  <Check :size="11" />
+                </span>
+              </div>
+              <div class="text-[12.5px] font-bold text-foreground">{{ p.name }}</div>
+              <div class="text-[10.5px] leading-[1.35] text-muted-foreground">{{ p.desc }}</div>
+            </Card>
+          </div>
+          <div class="mb-2 mt-4 text-[10px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">Map</div>
+          <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <Card
+              v-for="b in BASEMAPS"
+              :key="b.key"
+              class="cursor-pointer gap-0.5 overflow-visible rounded-[14px] border-[1.5px] p-3 py-3 shadow-none ring-0 transition-all hover:scale-[1.03] active:scale-[0.98]"
+              :class="b.key === basemapKey ? 'border-primary bg-[var(--accent-tint)]' : 'border-border bg-background hover:border-primary/50'"
+              @click="basemapKey = b.key"
+            >
+              <div class="flex items-center justify-between">
+                <div class="text-[12.5px] font-bold text-foreground">{{ b.name }}</div>
+                <span
+                  v-if="b.key === basemapKey"
+                  class="flex size-[18px] items-center justify-center rounded-full bg-primary text-primary-foreground"
+                >
+                  <Check :size="11" />
+                </span>
+              </div>
+              <div class="text-[10.5px] leading-[1.35] text-muted-foreground">{{ b.desc }}</div>
+            </Card>
+          </div>
         </div>
       </DrawerContent>
     </Drawer>

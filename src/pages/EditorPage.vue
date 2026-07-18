@@ -27,7 +27,7 @@ import {
 import { Slider } from "@/components/ui/slider"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { cameraAt, type Keyframe } from "@/lib/keyframes"
-import { SATELLITE_STYLE, addTerrainAndSky } from "@/lib/basemap"
+import { BASEMAPS, addTerrainAndSky, basemapStyle, type BasemapKey } from "@/lib/basemap"
 import { CAMERA_PRESETS, MANUAL_PRESET } from "@/lib/presets"
 import { activeProjectId, deleteProject as removeProject } from "@/composables/usePersistence"
 import {
@@ -57,7 +57,7 @@ import {
   updateKeyframe,
   videoSec,
 } from "@/composables/useKeyframes"
-import { media, mediaFileUrl, placeMedia, presetIdx, resetRoute, track, type RouteMedia } from "@/composables/useRoute"
+import { basemapKey, media, mediaFileUrl, placeMedia, presetIdx, resetRoute, track, type RouteMedia } from "@/composables/useRoute"
 import { ASPECTS, aspectKey, fitRatio, resetOverlays, toggleWidget, widgets, type AspectKey } from "@/composables/useOverlays"
 import { WIDGET_META, type WidgetKind } from "@/lib/overlayWidgets"
 import { telemetryForTrack } from "@/lib/telemetry"
@@ -517,12 +517,39 @@ function scrubEnd() {
   scrubbing = false
 }
 
+// Terrain + route line — everything a basemap swap wipes (markers are DOM, they survive).
+function addSceneLayers(m: maplibregl.Map) {
+  addTerrainAndSky(m)
+  m.addSource("route", {
+    type: "geojson",
+    data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: gpxTrack.points.map((p) => [p.lon, p.lat]) } },
+  })
+  m.addLayer({
+    id: "route-line",
+    type: "line",
+    source: "route",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#c1552e", "line-width": 3, "line-opacity": 0.85 },
+  })
+}
+
+// Swapping the basemap replaces the whole style — put terrain + route back once
+// the new one is in.
+watch(basemapKey, (k) => {
+  if (!map) return
+  map.setTerrain(null) // detach first — a mid-swap render frame referencing the torn-down DEM throws in maplibre
+  map.setStyle(basemapStyle(k), { diff: false })
+  map.once("style.load", () => {
+    if (map) addSceneLayers(map)
+  })
+})
+
 onMounted(() => {
   initTimeline(preset.value.key)
 
   map = new maplibregl.Map({
     container: mapContainer.value!,
-    style: SATELLITE_STYLE,
+    style: basemapStyle(basemapKey.value),
     center: [gpxTrack.points[0].lon, gpxTrack.points[0].lat],
     zoom: 13,
     pitch: 60,
@@ -534,18 +561,7 @@ onMounted(() => {
   map.on("load", () => {
     if (!map) return
     map.resize()
-    addTerrainAndSky(map)
-    map.addSource("route", {
-      type: "geojson",
-      data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: gpxTrack.points.map((p) => [p.lon, p.lat]) } },
-    })
-    map.addLayer({
-      id: "route-line",
-      type: "line",
-      source: "route",
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": "#c1552e", "line-width": 3, "line-opacity": 0.85 },
-    })
+    addSceneLayers(map)
 
     // Route position marker (same as gpx-route-test).
     const el = document.createElement("div")
@@ -801,6 +817,24 @@ async function deleteProject() {
               <DropdownMenuRadioItem v-for="a in ASPECTS" :key="a.key" :value="a.key">
                 <span class="w-9 tabular-nums">{{ a.label }}</span>
                 <span class="text-muted-foreground">{{ a.name }}</span>
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <!-- Basemap: shared with preview + export -->
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            class="flex h-[30px] items-center gap-1 rounded-[9px] bg-muted px-2.5 text-[12px] font-semibold text-foreground transition-colors hover:bg-accent"
+            title="Map style"
+          >
+            Map
+            <ChevronDown :size="12" class="text-muted-foreground" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start">
+            <DropdownMenuLabel>Map style</DropdownMenuLabel>
+            <DropdownMenuRadioGroup :model-value="basemapKey" @update:model-value="(v) => (basemapKey = v as BasemapKey)">
+              <DropdownMenuRadioItem v-for="b in BASEMAPS" :key="b.key" :value="b.key">
+                {{ b.name }}
               </DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>

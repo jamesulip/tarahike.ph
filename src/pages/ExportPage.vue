@@ -29,11 +29,11 @@ import {
   webCodecsAvailable,
   type ExportInputs,
 } from "@/lib/exporter"
-import { SATELLITE_STYLE, addTerrainAndSky } from "@/lib/basemap"
+import { addTerrainAndSky, basemapStyle } from "@/lib/basemap"
 import { drawOverlays as drawOverlayWidgets } from "@/lib/overlayWidgets"
 import { telemetryForTrack } from "@/lib/telemetry"
 import { formatDuration } from "@/lib/routeAnalysis"
-import { media, mediaFileUrl, track } from "@/composables/useRoute"
+import { basemapKey, media, mediaFileUrl, track } from "@/composables/useRoute"
 import { keyframes, playbackRate, playEnd, routeDurationSec, routePointAt } from "@/composables/useKeyframes"
 import { ASPECTS, aspectKey, fitRatio, widgets } from "@/composables/useOverlays"
 import { projectName } from "@/composables/usePersistence"
@@ -184,7 +184,7 @@ async function render() {
     container.style.height = `${h}px`
     map = new maplibregl.Map({
       container,
-      style: SATELLITE_STYLE,
+      style: basemapStyle(basemapKey.value),
       center: [gpxTrack.points[0].lon, gpxTrack.points[0].lat],
       zoom: 13,
       pitch: 60,
