@@ -206,35 +206,64 @@
   .preset .pn { font-size:12.5px; font-weight:600; }
   .preset .pt { font-size:10px; letter-spacing:.06em; text-transform:uppercase; color: var(--muted-foreground); }
 
-  /* ---- timeline ---- */
-  .timeline { border-top:1px solid var(--border); background: hsl(var(--cream-100)); padding: 12px 16px 16px; }
-  .tl-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
-  .tl-head .left { display:flex; align-items:center; gap:12px; }
-  .tl-tools { display:flex; gap:6px; }
-  .tl-tools .icon-btn { width:30px; height:30px; border-radius:8px; border:1px solid var(--border); background: hsl(var(--cream-100));
-        display:grid; place-items:center; cursor:pointer; color: var(--muted-foreground); }
-  .tl-tools .icon-btn svg { width:15px; height:15px; }
+  /* ---- timeline (compact NLE) ---- */
+  .timeline { border-top:1px solid var(--border); background: hsl(var(--cream-100)); padding: 8px 12px 10px; }
 
-  .ruler { position:relative; height:16px; margin-bottom:6px; }
-  .ruler .tick { position:absolute; top:0; font-size:10px; color: var(--muted-foreground); transform: translateX(-50%); font-variant-numeric: tabular-nums; }
+  /* single slim toolbar row */
+  .tl-bar { display:flex; align-items:center; gap:10px; height:32px; margin-bottom:6px; }
+  .tl-bar .title { font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color: var(--muted-foreground); }
+  .tl-bar .count { font-size:11.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+  .tl-bar .spacer { flex:1; }
+  .tl-bar .grp { display:flex; align-items:center; gap:2px; background: hsl(var(--cream-200)); border-radius:8px; padding:2px; }
+  .tl-bar .tc { font-size:11.5px; font-weight:600; font-variant-numeric: tabular-nums; padding:0 6px; color: var(--foreground); }
+  .ibtn { width:26px; height:26px; border-radius:7px; border:0; background:transparent; color: var(--muted-foreground);
+          display:grid; place-items:center; cursor:pointer; }
+  .ibtn:hover { background: hsl(var(--cream-100)); color: var(--foreground); }
+  .ibtn.on { background: hsl(var(--terracotta-500)/.14); color: var(--primary); }
+  .ibtn svg { width:14px; height:14px; }
+  .ibtn.text { width:auto; padding:0 10px; gap:6px; font-size:12px; font-weight:600; }
+  .ibtn.accent { background: var(--primary); color: var(--primary-foreground); }
+  .ibtn.accent:hover { background: var(--primary); filter: brightness(1.05); }
+  .zoom-lvl { font-size:11px; font-weight:600; color: var(--muted-foreground); min-width:34px; text-align:center; font-variant-numeric: tabular-nums; }
 
-  .track { position:relative; height:56px; border-radius:10px; background:
-      linear-gradient(90deg, hsl(var(--cream-200)) 0, hsl(var(--cream-200)) 100%); border:1px solid var(--border); overflow:hidden; }
-  .track .lane-label { position:absolute; left:8px; top:6px; font-size:10px; font-weight:600; letter-spacing:.06em;
-        text-transform:uppercase; color: var(--muted-foreground); }
-  .track .prog { position:absolute; top:0; bottom:0; left:0; background: hsl(var(--terracotta-500)/.10); }
-  .playhead { position:absolute; top:-8px; bottom:-8px; width:2px; background: var(--primary); z-index:5; }
-  .playhead::before { content:""; position:absolute; top:-2px; left:50%; transform:translateX(-50%);
-        width:12px; height:12px; background:var(--primary); border-radius:3px; }
+  /* body = fixed gutter + lanes; one shared playhead */
+  .tl-body { display:grid; grid-template-columns: 96px 1fr; }
+  .tl-gutter { display:flex; flex-direction:column; }
+  .tl-gutter .g-ruler { height:18px; }
+  .tl-gutter .g-lane { flex:1; display:flex; align-items:center; gap:6px; padding-right:8px; }
+  .g-lane .lname { font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color: var(--muted-foreground); flex:1; display:flex; align-items:center; gap:6px; }
+  .g-lane .lname svg { width:13px; height:13px; color: var(--primary); }
+  .g-lane .tgl { width:20px; height:20px; border-radius:6px; border:0; background:transparent; color: var(--muted-foreground);
+        display:grid; place-items:center; cursor:pointer; }
+  .g-lane .tgl:hover { background: hsl(var(--cream-200)); color: var(--foreground); }
+  .g-lane .tgl svg { width:12px; height:12px; }
 
-  .kf { position:absolute; top:50%; width:20px; height:20px; transform: translate(-50%,-50%) rotate(45deg);
-        background: hsl(var(--cream-100)); border:2px solid var(--primary); border-radius:4px; cursor:grab; z-index:3; }
-  .kf.sel { background: var(--primary); box-shadow: 0 0 0 4px hsl(var(--terracotta-500)/.25); }
+  .tl-lanes { position:relative; }
+  .ruler { position:relative; height:18px; border-bottom:1px solid var(--border); }
+  .ruler .tick { position:absolute; top:2px; font-size:10px; color: var(--muted-foreground); transform: translateX(-50%); font-variant-numeric: tabular-nums; }
+  .ruler .tick::after { content:""; position:absolute; left:50%; bottom:-4px; width:1px; height:4px; background: var(--border); }
 
-  .track.media { height:44px; margin-top:8px; background: hsl(var(--cream-100)); }
-  .mediadot { position:absolute; top:50%; transform: translateY(-50%); height:30px; border-radius:8px; overflow:hidden;
-        border:1.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); display:flex; align-items:center; }
-  .mediadot .mini { width:40px; height:100%; }
+  .lane { position:relative; border-bottom:1px solid var(--border); }
+  .lane.camera { height:38px; }
+  .lane.media { height:34px; }
+  .lane .prog { position:absolute; top:0; bottom:0; left:0; background: hsl(var(--terracotta-500)/.08); }
+
+  /* shared playhead across ruler + both lanes */
+  .playhead { position:absolute; top:0; bottom:0; width:2px; background: var(--primary); z-index:6; pointer-events:none; }
+  .playhead .head { position:absolute; top:-1px; left:50%; transform:translateX(-50%);
+        background: var(--primary); color: var(--primary-foreground); font-size:10px; font-weight:700;
+        padding:1px 5px; border-radius:4px; font-variant-numeric: tabular-nums; white-space:nowrap; }
+
+  .kf { position:absolute; top:50%; width:14px; height:14px; transform: translate(-50%,-50%) rotate(45deg);
+        background: hsl(var(--cream-100)); border:2px solid var(--primary); border-radius:3px; cursor:grab; z-index:3; }
+  .kf:hover { background: hsl(var(--terracotta-500)/.2); }
+  .kf.sel { background: var(--primary); box-shadow: 0 0 0 3px hsl(var(--terracotta-500)/.25); z-index:4; }
+  .kf.poi::after { content:""; position:absolute; inset:-6px; } /* larger hit area */
+
+  .mediadot { position:absolute; top:50%; transform: translateY(-50%); height:24px; border-radius:6px; overflow:hidden;
+        border:1.5px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); display:flex; align-items:center; cursor:grab; }
+  .mediadot .mini { width:30px; height:100%; flex:none; }
+  .mediadot .dwell { font-size:9.5px; font-weight:600; padding:0 6px; white-space:nowrap; color: var(--foreground); }
 
   /* ================= dashboard mock ================= */
   .dash { background: hsl(var(--cream-100)); border:1px solid var(--border); border-radius:16px; box-shadow: var(--shadow-card); overflow:hidden; }
@@ -453,49 +482,81 @@
       </aside>
     </div>
 
-    <!-- TIMELINE -->
+    <!-- TIMELINE (compact) -->
     <div class="timeline">
-      <div class="tl-head">
-        <div class="left">
-          <span class="micro">Timeline</span>
-          <span class="tc" style="color:var(--muted-foreground)">8 keyframes · 0:38 total</span>
+      <div class="tl-bar">
+        <span class="title">Timeline</span>
+        <span class="count">8 kf · 4 media</span>
+        <button class="ibtn text accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Keyframe</button>
+        <button class="ibtn" title="Split at playhead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M8 8 4 12l4 4M16 8l4 4-4 4"/></svg></button>
+        <button class="ibtn" title="Delete selected"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
+
+        <span class="spacer"></span>
+
+        <!-- transport, inline -->
+        <div class="grp">
+          <button class="ibtn" title="Previous keyframe"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h2v16H6zM20 4 9 12l11 8z"/></svg></button>
+          <button class="ibtn" title="Play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+          <button class="ibtn" title="Next keyframe"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 4h2v16h-2zM4 4l11 8L4 20z"/></svg></button>
         </div>
-        <div class="tl-tools">
-          <div class="tl-tools icon-btn" style="width:auto; padding:0 12px; gap:7px; font-size:12px; font-weight:600; color:var(--foreground)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add keyframe</div>
-          <div class="icon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></div>
-          <div class="icon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></div>
+        <span class="tc">0:14 / 0:38</span>
+
+        <!-- snap + zoom -->
+        <button class="ibtn on" title="Snap to keyframes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v7a6 6 0 0 0 12 0V3M6 21h12"/></svg></button>
+        <div class="grp">
+          <button class="ibtn" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+          <span class="zoom-lvl">100%</span>
+          <button class="ibtn" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="ibtn" title="Fit to window"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
         </div>
       </div>
 
-      <div class="ruler">
-        <span class="tick" style="left:2%">0:00</span>
-        <span class="tick" style="left:26%">0:10</span>
-        <span class="tick" style="left:50%">0:20</span>
-        <span class="tick" style="left:74%">0:30</span>
-        <span class="tick" style="left:98%">0:38</span>
-      </div>
+      <div class="tl-body">
+        <!-- fixed lane gutter -->
+        <div class="tl-gutter">
+          <div class="g-ruler"></div>
+          <div class="g-lane">
+            <span class="lname"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>Camera</span>
+            <button class="tgl" title="Lock lane"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></button>
+          </div>
+          <div class="g-lane">
+            <span class="lname"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>Media</span>
+            <button class="tgl" title="Hide lane"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          </div>
+        </div>
 
-      <div class="track">
-        <span class="lane-label">Camera</span>
-        <div class="prog" style="width:37%"></div>
-        <div class="playhead" style="left:37%"></div>
-        <div class="kf" style="left:2%"></div>
-        <div class="kf" style="left:15%"></div>
-        <div class="kf sel" style="left:37%"></div>
-        <div class="kf" style="left:52%"></div>
-        <div class="kf" style="left:64%"></div>
-        <div class="kf" style="left:78%"></div>
-        <div class="kf" style="left:89%"></div>
-        <div class="kf" style="left:98%"></div>
-      </div>
+        <!-- lanes + shared playhead -->
+        <div class="tl-lanes">
+          <div class="ruler">
+            <span class="tick" style="left:1%">0:00</span>
+            <span class="tick" style="left:26%">0:10</span>
+            <span class="tick" style="left:52%">0:20</span>
+            <span class="tick" style="left:78%">0:30</span>
+            <span class="tick" style="left:98%">0:38</span>
+          </div>
 
-      <div class="track media">
-        <span class="lane-label">Media</span>
-        <div class="playhead" style="left:37%"></div>
-        <div class="mediadot" style="left:10%; width:44px;"><div class="mini" style="background:linear-gradient(135deg,hsl(28 45% 55%),hsl(16 55% 38%))"></div></div>
-        <div class="mediadot" style="left:37%; width:64px;"><div class="mini" style="background:linear-gradient(160deg,hsl(205 45% 62%),hsl(150 30% 40%))"></div><span style="font-size:10px;font-weight:600;padding:0 8px;white-space:nowrap;">2.5s hold</span></div>
-        <div class="mediadot" style="left:63%; width:52px;"><div class="mini" style="background:linear-gradient(135deg,hsl(140 25% 30%),hsl(150 30% 18%))"></div><svg width="12" height="12" viewBox="0 0 24 24" fill="var(--muted-foreground)" style="margin:0 6px;"><path d="M8 5v14l11-7z"/></svg></div>
-        <div class="mediadot" style="left:85%; width:44px;"><div class="mini" style="background:linear-gradient(135deg,hsl(28 45% 55%),hsl(16 55% 38%))"></div></div>
+          <div class="lane camera">
+            <div class="prog" style="width:37%"></div>
+            <div class="kf" style="left:1%"></div>
+            <div class="kf" style="left:15%"></div>
+            <div class="kf sel" style="left:37%"></div>
+            <div class="kf" style="left:52%"></div>
+            <div class="kf" style="left:64%"></div>
+            <div class="kf" style="left:78%"></div>
+            <div class="kf" style="left:89%"></div>
+            <div class="kf" style="left:98%"></div>
+          </div>
+
+          <div class="lane media">
+            <div class="mediadot" style="left:10%; width:30px;"><div class="mini" style="background:linear-gradient(135deg,hsl(28 45% 55%),hsl(16 55% 38%))"></div></div>
+            <div class="mediadot" style="left:37%;"><div class="mini" style="background:linear-gradient(160deg,hsl(205 45% 62%),hsl(150 30% 40%))"></div><span class="dwell">2.5s</span></div>
+            <div class="mediadot" style="left:63%;"><div class="mini" style="background:linear-gradient(135deg,hsl(140 25% 30%),hsl(150 30% 18%))"></div><svg width="11" height="11" viewBox="0 0 24 24" fill="var(--muted-foreground)" style="margin:0 5px;"><path d="M8 5v14l11-7z"/></svg></div>
+            <div class="mediadot" style="left:85%; width:30px;"><div class="mini" style="background:linear-gradient(135deg,hsl(28 45% 55%),hsl(16 55% 38%))"></div></div>
+          </div>
+
+          <!-- one playhead spanning ruler + both lanes -->
+          <div class="playhead" style="left:37%"><span class="head">0:14</span></div>
+        </div>
       </div>
     </div>
   </div>

@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>tarahike.ph — Easy mode (sample)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bitter:wght@400;500;600;700&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --cream-100: 45 40% 91%;
+    --cream-200: 42 32% 85%;
+    --cream-300: 38 28% 80%;
+    --cream-back: 45 15% 88%;
+    --forest-900: 140 22% 12%;
+    --forest-ink: 150 22% 9%;
+    --stone-500: 35 14% 38%;
+    --terracotta-500: 16 58% 45%;
+    --terracotta-050: 38 50% 95%;
+    --danger-500: 6 55% 49%;
+
+    --background: hsl(var(--cream-100));
+    --foreground: hsl(var(--forest-900));
+    --primary: hsl(var(--terracotta-500));
+    --primary-foreground: hsl(var(--terracotta-050));
+    --muted: hsl(var(--cream-200));
+    --muted-foreground: hsl(var(--stone-500));
+    --border: hsl(var(--cream-300));
+
+    --font-sans: 'Work Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-serif: 'Bitter', Georgia, serif;
+    --radius: 12px;
+    --shadow-card: 0 12px 32px -8px rgba(0, 0, 0, 0.35);
+    --shadow-pop: 0 18px 44px -12px rgba(0,0,0,.45);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    background: radial-gradient(1200px 600px at 80% -10%, hsl(var(--terracotta-500) / 0.06), transparent 60%), hsl(var(--cream-back));
+    color: var(--foreground); -webkit-font-smoothing: antialiased; line-height: 1.5;
+  }
+  .serif { font-family: var(--font-serif); }
+  .micro { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground); font-weight: 600; }
+
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 24px 64px; }
+  .doc-head { margin-bottom: 20px; }
+  .doc-head h1 { font-family: var(--font-serif); font-size: 26px; font-weight: 600; letter-spacing: -.01em; margin-top:12px; }
+  .doc-head p { color: var(--muted-foreground); font-size: 14px; margin-top: 4px; max-width: 620px; }
+  .pill { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color: var(--primary);
+          background: hsl(var(--terracotta-500) / 0.10); border:1px solid hsl(var(--terracotta-500) / 0.25); padding:5px 11px; border-radius: 999px; }
+
+  .btn { font-family:var(--font-sans); font-weight:600; font-size:13px; border-radius:10px; padding:8px 14px; cursor:pointer;
+         border:1px solid var(--border); background: hsl(var(--cream-100)); color: var(--foreground); display:inline-flex; align-items:center; gap:7px; }
+  .btn svg { width:15px; height:15px; }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted-foreground); }
+  .btn.primary { background: var(--primary); color: var(--primary-foreground); border-color: transparent; box-shadow: 0 3px 12px hsl(var(--terracotta-500)/.35); }
+  .btn.lg { font-size:15px; padding:12px 22px; border-radius:12px; }
+
+  /* ---------- app shell ---------- */
+  .app { background: hsl(var(--cream-100)); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-card); overflow: hidden; }
+  .topbar { display:flex; align-items:center; gap:16px; padding: 0 18px; height: 58px; border-bottom: 1px solid var(--border); }
+  .brand { display:flex; align-items:center; gap:9px; font-family:var(--font-serif); font-weight:700; font-size:15px; }
+  .brand .mark { width:26px; height:26px; border-radius:8px; background: var(--primary); color: var(--primary-foreground);
+                 display:grid; place-items:center; box-shadow: 0 2px 8px hsl(var(--terracotta-500)/.4); }
+  .brand .mark svg { width:15px; height:15px; }
+  .crumbs { color: var(--muted-foreground); font-size:13px; }
+  .crumbs b { color: var(--foreground); font-weight:600; }
+  .spacer { flex:1; }
+
+  /* Easy / Pro mode toggle */
+  .modesw { display:flex; gap:3px; background: hsl(var(--cream-200)); padding:3px; border-radius:11px; }
+  .modesw button { border:0; background:transparent; font-family:var(--font-sans); font-size:12.5px; font-weight:600;
+        color: var(--muted-foreground); padding:7px 15px; border-radius:8px; cursor:pointer; display:flex; align-items:center; gap:6px; }
+  .modesw button svg { width:14px; height:14px; }
+  .modesw button.active { background: hsl(var(--cream-100)); color: var(--foreground); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+  .stage-wrap { padding: 22px; }
+  .easy-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:16px; }
+  .easy-head h2 { font-family:var(--font-serif); font-size:22px; font-weight:600; }
+  .easy-head .sub { color: var(--muted-foreground); font-size:13.5px; margin-top:2px; }
+  .steptrail { display:flex; align-items:center; gap:8px; font-size:12px; color: var(--muted-foreground); }
+  .steptrail .s { display:flex; align-items:center; gap:6px; font-weight:600; }
+  .steptrail .s .num { width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font-size:11px;
+        background: hsl(var(--cream-200)); color: var(--muted-foreground); }
+  .steptrail .s.done .num { background: var(--primary); color: var(--primary-foreground); }
+  .steptrail .s.active { color: var(--foreground); }
+  .steptrail .s.active .num { background: hsl(var(--terracotta-500)/.15); color: var(--primary); box-shadow: inset 0 0 0 1.5px var(--primary); }
+  .steptrail .arw { opacity:.4; }
+
+  /* ---------- 1. vibe picker ---------- */
+  .block-label { display:flex; align-items:center; gap:8px; margin: 4px 0 12px; }
+  .block-label .num { width:22px; height:22px; border-radius:7px; background: var(--primary); color: var(--primary-foreground);
+        display:grid; place-items:center; font-size:12px; font-weight:700; font-family:var(--font-serif); }
+  .block-label h3 { font-family:var(--font-serif); font-size:16px; font-weight:600; }
+  .block-label .hint { color: var(--muted-foreground); font-size:12.5px; }
+
+  .vibes { display:grid; grid-template-columns: repeat(4,1fr); gap:12px; margin-bottom:26px; }
+  .vibe { border:1.5px solid var(--border); border-radius:14px; padding:16px; cursor:pointer; background: hsl(var(--cream-100)); transition:.12s; }
+  .vibe:hover { border-color: hsl(var(--terracotta-500)/.5); transform: translateY(-2px); }
+  .vibe.sel { border-color: var(--primary); background: hsl(var(--terracotta-500)/.07); box-shadow: 0 0 0 1px var(--primary) inset; }
+  .vibe .ic { width:40px; height:40px; border-radius:11px; background: hsl(var(--cream-200)); color: var(--primary);
+        display:grid; place-items:center; margin-bottom:12px; }
+  .vibe.sel .ic { background: var(--primary); color: var(--primary-foreground); }
+  .vibe .ic svg { width:20px; height:20px; }
+  .vibe .nm { font-size:14px; font-weight:600; }
+  .vibe .ds { font-size:12px; color: var(--muted-foreground); margin-top:3px; line-height:1.4; }
+  .vibe .maps { font-size:10.5px; color: var(--muted-foreground); margin-top:9px; opacity:.85; }
+
+  /* ---------- 2. canvas + easy timeline ---------- */
+  .canvas { position:relative; height:300px; border-radius:14px; overflow:hidden;
+    background:
+      radial-gradient(120% 90% at 30% 10%, hsl(95 22% 42%), transparent 55%),
+      radial-gradient(90% 80% at 78% 80%, hsl(140 28% 22%), transparent 55%),
+      linear-gradient(160deg, hsl(110 20% 38%), hsl(150 30% 16%));
+  }
+  .canvas::after { content:""; position:absolute; inset:0; opacity:.45; mix-blend-mode:overlay;
+    background: repeating-linear-gradient(58deg, rgba(255,255,255,.05) 0 2px, transparent 2px 22px),
+                repeating-linear-gradient(-32deg, rgba(0,0,0,.10) 0 3px, transparent 3px 30px); }
+  .canvas .route { position:absolute; inset:0; width:100%; height:100%; }
+  .marker { position:absolute; width:16px; height:16px; border-radius:50%; background: hsl(24 90% 55%); border:2px solid #fff;
+        box-shadow:0 2px 8px rgba(0,0,0,.5); transform: translate(-50%,-50%); z-index:4; }
+  .canvas .hint-tip { position:absolute; left:50%; bottom:64px; transform:translateX(-50%); background: rgba(12,18,15,.7);
+        color:#fff; font-size:12px; font-weight:500; padding:7px 13px; border-radius:999px; display:flex; align-items:center; gap:7px; backdrop-filter: blur(6px); }
+  .canvas .hint-tip svg { width:14px; height:14px; }
+
+  /* suggestion chips floating on route */
+  .suggest { position:absolute; width:26px; height:26px; border-radius:50%; transform: translate(-50%,-50%); z-index:3;
+        background: rgba(255,255,255,.9); border:2px dashed var(--primary); display:grid; place-items:center; color:var(--primary); cursor:pointer; }
+  .suggest svg { width:13px; height:13px; }
+
+  /* the easy scrubber / timeline lives right under the canvas */
+  .easytl { margin-top:14px; }
+  .scrub { position:relative; height:8px; border-radius:999px; background: hsl(var(--cream-200)); margin: 22px 6px 0; }
+  .scrub .fill { position:absolute; left:0; top:0; bottom:0; border-radius:999px; background: var(--primary); width:38%; }
+  .scrub .ph { position:absolute; top:50%; width:18px; height:18px; border-radius:50%; background:#fff; border:3px solid var(--primary);
+        transform: translate(-50%,-50%); left:38%; box-shadow: 0 2px 6px rgba(0,0,0,.25); z-index:5; }
+  /* moment pins sit ON the scrubber */
+  .scrub .pin { position:absolute; top:50%; transform: translate(-50%,-50%); width:20px; height:20px; border-radius:50%;
+        background: hsl(var(--cream-100)); border:2px solid var(--primary); display:grid; place-items:center; cursor:pointer; z-index:4; }
+  .scrub .pin svg { width:11px; height:11px; color: var(--primary); }
+  /* the add button that rides the playhead */
+  .addbtn { position:absolute; top:-30px; left:38%; transform: translateX(-50%); background: var(--primary); color: var(--primary-foreground);
+        border:0; font-family:var(--font-sans); font-size:12px; font-weight:600; padding:6px 12px; border-radius:999px; cursor:pointer;
+        box-shadow: 0 4px 14px hsl(var(--terracotta-500)/.5); display:flex; align-items:center; gap:6px; white-space:nowrap; z-index:6; }
+  .addbtn svg { width:13px; height:13px; }
+  .addbtn::after { content:""; position:absolute; bottom:-5px; left:50%; transform:translateX(-50%) rotate(45deg); width:9px; height:9px; background:var(--primary); }
+
+  .scrub-labels { display:flex; justify-content:space-between; margin: 10px 6px 0; font-size:11px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+
+  /* ---------- 3. moment strip ---------- */
+  .moments { display:flex; gap:12px; overflow-x:auto; padding: 4px 2px 8px; margin-top:6px; }
+  .moment { flex:none; width:150px; border:1px solid var(--border); border-radius:12px; overflow:hidden; background: hsl(var(--cream-100)); position:relative; }
+  .moment .thumb { height:84px; position:relative; }
+  .moment .thumb.a { background: linear-gradient(150deg, hsl(30 45% 58%), hsl(16 55% 35%)); }
+  .moment .thumb.b { background: linear-gradient(160deg, hsl(205 45% 62%), hsl(150 30% 40%)); }
+  .moment .thumb.c { background: linear-gradient(150deg, hsl(95 30% 45%), hsl(150 35% 20%)); }
+  .moment .thumb .kind { position:absolute; top:7px; left:7px; background: rgba(0,0,0,.55); color:#fff; font-size:10px; font-weight:600;
+        padding:2px 7px; border-radius:6px; display:flex; align-items:center; gap:4px; }
+  .moment .thumb .kind svg { width:10px; height:10px; }
+  .moment .thumb .del { position:absolute; top:6px; right:6px; width:22px; height:22px; border-radius:50%; background: rgba(0,0,0,.5);
+        color:#fff; border:0; display:grid; place-items:center; cursor:pointer; }
+  .moment .thumb .del svg { width:12px; height:12px; }
+  .moment .body { padding:9px 10px; }
+  .moment .body .t { font-size:12.5px; font-weight:600; }
+  .moment .body .s { font-size:11px; color: var(--muted-foreground); margin-top:2px; display:flex; gap:8px; font-variant-numeric: tabular-nums; }
+  .moment .order { position:absolute; top:-1px; left:-1px; background: var(--primary); color:var(--primary-foreground); font-size:11px;
+        font-weight:700; width:22px; height:22px; border-radius: 12px 0 12px 0; display:grid; place-items:center; z-index:2; }
+
+  .moment.add { border-style:dashed; display:grid; place-items:center; cursor:pointer; min-height:auto; color: var(--muted-foreground); }
+  .moment.add:hover { border-color: hsl(var(--terracotta-500)/.6); color: var(--primary); }
+  .moment.add .plus { width:34px; height:34px; border-radius:50%; background: hsl(var(--terracotta-500)/.12); color: var(--primary);
+        display:grid; place-items:center; margin-bottom:8px; }
+  .moment.add .plus svg { width:18px; height:18px; }
+
+  /* ---------- suggestion banner ---------- */
+  .sugbanner { display:flex; align-items:center; gap:12px; background: hsl(var(--terracotta-500)/.08); border:1px solid hsl(var(--terracotta-500)/.25);
+        border-radius:12px; padding:12px 14px; margin: 18px 0 6px; }
+  .sugbanner .ic { width:32px; height:32px; border-radius:9px; background: var(--primary); color:var(--primary-foreground); display:grid; place-items:center; flex:none; }
+  .sugbanner .ic svg { width:17px; height:17px; }
+  .sugbanner .tx { flex:1; font-size:13px; }
+  .sugbanner .tx b { font-weight:600; }
+
+  /* ---------- footer bar: length + create ---------- */
+  .createbar { display:flex; align-items:center; gap:22px; border-top:1px solid var(--border); padding: 16px 22px; background: hsl(var(--cream-100)); }
+  .lenctl { display:flex; align-items:center; gap:12px; flex:1; }
+  .lenctl .lab { font-size:12px; font-weight:600; color: var(--muted-foreground); white-space:nowrap; }
+  .lenctl .track { position:relative; height:6px; border-radius:999px; background: hsl(var(--cream-200)); flex:1; max-width:280px; }
+  .lenctl .track .f { position:absolute; left:0; top:0; bottom:0; border-radius:999px; background: var(--primary); width:42%; }
+  .lenctl .track .k { position:absolute; top:50%; left:42%; width:15px; height:15px; border-radius:50%; background:#fff; border:2px solid var(--primary); transform: translate(-50%,-50%); box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  .lenctl .val { font-size:13px; font-weight:600; font-variant-numeric: tabular-nums; }
+
+  /* ---------- "add moment" popover demo ---------- */
+  .popdemo { margin-top: 40px; }
+  .pop { width:320px; background: hsl(var(--cream-100)); border:1px solid var(--border); border-radius:14px; box-shadow: var(--shadow-pop); overflow:hidden; }
+  .pop .ph { padding:13px 15px 4px; }
+  .pop .ph .t { font-family:var(--font-serif); font-size:15px; font-weight:600; }
+  .pop .ph .s { font-size:12px; color: var(--muted-foreground); margin-top:1px; }
+  .pop .opts { padding:8px; }
+  .opt { display:flex; align-items:center; gap:12px; padding:11px 10px; border-radius:10px; cursor:pointer; }
+  .opt:hover { background: hsl(var(--cream-200)/.6); }
+  .opt .oi { width:34px; height:34px; border-radius:9px; background: hsl(var(--terracotta-500)/.12); color: var(--primary); display:grid; place-items:center; flex:none; }
+  .opt .oi svg { width:17px; height:17px; }
+  .opt .ot { flex:1; }
+  .opt .ot .a { font-size:13px; font-weight:600; }
+  .opt .ot .b { font-size:11.5px; color: var(--muted-foreground); }
+  .opt .chev { color: var(--muted-foreground); }
+  .opt .chev svg { width:15px; height:15px; }
+
+  .note { font-size:12.5px; color: var(--muted-foreground); margin-top:16px; display:flex; gap:8px; align-items:flex-start; max-width:760px; }
+  .note svg { width:16px; height:16px; flex:none; margin-top:1px; color: var(--primary); }
+  .section-label { display:flex; align-items:center; gap:10px; margin: 40px 0 14px; }
+  .section-label h2 { font-family: var(--font-serif); font-size: 17px; font-weight: 600; }
+  .section-label span { color: var(--muted-foreground); font-size: 13px; }
+  .section-label .rule { flex:1; height:1px; background: var(--border); }
+  .foot { margin-top:44px; padding-top:20px; border-top:1px solid var(--border); color: var(--muted-foreground); font-size:12.5px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="doc-head">
+    <div class="pill">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20"/></svg>
+      Sample only — not wired into the app
+    </div>
+    <h1 class="serif">Easy mode — build a flyover without the technical bits</h1>
+    <p>A simplified companion to the Pro editor. No pitch / bearing / distance sliders and no 9-preset grid — just pick a <b>vibe</b>, drop <b>moments</b> along your route, and set a length. The app fills in the cinematic camera automatically. A one-tap toggle switches to Pro when someone wants full control.</p>
+  </div>
+
+  <div class="app">
+    <!-- top bar with Easy / Pro toggle -->
+    <div class="topbar">
+      <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg></span>tarahike</div>
+      <span class="crumbs">Projects / <b>Ridge Loop</b></span>
+      <div class="spacer"></div>
+      <div class="modesw">
+        <button class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 3 2.5 5L13 9.5 9 13.5l1 5.5L5 16l-5 3 1-5.5L-3.5 9.5"/></svg><span style="display:none"></span>Easy</button>
+        <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Pro</button>
+      </div>
+      <button class="btn primary"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Preview</button>
+    </div>
+
+    <div class="stage-wrap">
+      <div class="easy-head">
+        <div>
+          <h2 class="serif">Build your flyover</h2>
+          <div class="sub">Three quick steps. You can switch to Pro anytime for full camera control.</div>
+        </div>
+        <div class="steptrail">
+          <span class="s done"><span class="num"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>Vibe</span>
+          <span class="arw">›</span>
+          <span class="s active"><span class="num">2</span>Moments</span>
+          <span class="arw">›</span>
+          <span class="s"><span class="num">3</span>Length</span>
+        </div>
+      </div>
+
+      <!-- STEP 1: vibe -->
+      <div class="block-label"><span class="num">1</span><h3 class="serif">Pick a vibe</h3><span class="hint">sets the camera style for the whole video</span></div>
+      <div class="vibes">
+        <div class="vibe sel">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></div>
+          <div class="nm">Cinematic</div>
+          <div class="ds">Smooth, sweeping shots that trail the route.</div>
+          <div class="maps">uses Follow + Scenic</div>
+        </div>
+        <div class="vibe">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></div>
+          <div class="nm">POV</div>
+          <div class="ds">Low and fast, right down the trail ahead.</div>
+          <div class="maps">uses First Person</div>
+        </div>
+        <div class="vibe">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
+          <div class="nm">Energetic</div>
+          <div class="ds">Quick chase that dives in and pulls back.</div>
+          <div class="maps">uses Relive</div>
+        </div>
+        <div class="vibe">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-9 4 18 3-9h4"/></svg></div>
+          <div class="nm">Calm</div>
+          <div class="ds">High, steady glide with slow, even pans.</div>
+          <div class="maps">uses Strava</div>
+        </div>
+      </div>
+
+      <!-- STEP 2: canvas + moments -->
+      <div class="block-label"><span class="num">2</span><h3 class="serif">Add moments</h3><span class="hint">points where the camera slows down or shows a photo — drag the dot, then tap +</span></div>
+
+      <div class="canvas">
+        <svg class="route" viewBox="0 0 1000 300" preserveAspectRatio="none">
+          <path d="M80 250 C 220 230, 240 120, 380 130 S 560 150, 640 90 S 820 40, 930 80"
+                fill="none" stroke="rgba(0,0,0,.35)" stroke-width="9" stroke-linecap="round"/>
+          <path d="M80 250 C 220 230, 240 120, 380 130 S 560 150, 640 90 S 820 40, 930 80"
+                fill="none" stroke="#c1552e" stroke-width="4.5" stroke-linecap="round"/>
+        </svg>
+        <!-- placed moments -->
+        <div class="marker" style="left:44%; top:44%;"></div>
+        <!-- suggested (not yet added) -->
+        <div class="suggest" style="left:64%; top:30%;" title="Suggested viewpoint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>
+        <div class="suggest" style="left:90%; top:27%;" title="Suggested summit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>
+
+        <div class="hint-tip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M14 10l7-7M9 21H3v-6M10 14l-7 7"/></svg>Drag the dot to any spot, then add a moment</div>
+      </div>
+
+      <!-- easy scrubber with ride-along add button + moment pins -->
+      <div class="easytl">
+        <div class="scrub">
+          <div class="fill"></div>
+          <!-- moment pins on the line -->
+          <div class="pin" style="left:8%;" title="Trailhead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z"/></svg></div>
+          <div class="pin" style="left:62%;" title="Photo moment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3"/></svg></div>
+          <div class="pin" style="left:90%;" title="Summit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 20 6-12 5 8 3-5 4 9z"/></svg></div>
+          <!-- playhead + ride-along add -->
+          <button class="addbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add moment here</button>
+          <div class="ph"></div>
+        </div>
+        <div class="scrub-labels"><span>Start · 0.0 km</span><span>Summit · 6.2 km</span></div>
+      </div>
+
+      <!-- suggestion banner -->
+      <div class="sugbanner">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 3 1.5 3.5L10 8 6.5 9.5 5 13 3.5 9.5 0 8l3.5-1.5zM19 12l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z"/></svg></div>
+        <div class="tx"><b>We spotted 2 great spots</b> along your route — a viewpoint at 4.1 km and the summit at 6.2 km. Add them as moments?</div>
+        <button class="btn primary">Add both</button>
+        <button class="btn ghost">Dismiss</button>
+      </div>
+
+      <!-- moment strip -->
+      <div class="moments">
+        <div class="moment">
+          <span class="order">1</span>
+          <div class="thumb c"><span class="kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z"/></svg>Start</span><button class="del"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+          <div class="body"><div class="t">Trailhead</div><div class="s"><span>0.0 km</span><span>reveal in</span></div></div>
+        </div>
+        <div class="moment">
+          <span class="order">2</span>
+          <div class="thumb b"><span class="kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3"/></svg>Photo</span><button class="del"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+          <div class="body"><div class="t">saddle_view.jpg</div><div class="s"><span>4.1 km</span><span>hold 2.5s</span></div></div>
+        </div>
+        <div class="moment">
+          <span class="order">3</span>
+          <div class="thumb a"><span class="kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18"/></svg>Look around</span><button class="del"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+          <div class="body"><div class="t">Summit</div><div class="s"><span>6.2 km</span><span>orbit</span></div></div>
+        </div>
+        <div class="moment add">
+          <div class="plus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>
+          <div style="font-size:12.5px; font-weight:600;">Add moment</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP 3: length + create -->
+    <div class="createbar">
+      <div class="lenctl">
+        <span class="lab">Video length</span>
+        <div class="track"><div class="f"></div><div class="k"></div></div>
+        <span class="val">0:32</span>
+        <span class="lab" style="opacity:.7;">· auto-paced to your 3 moments</span>
+      </div>
+      <button class="btn lg">Save draft</button>
+      <button class="btn primary lg"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Create video</button>
+    </div>
+  </div>
+
+  <div class="note">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+    <span><b>How this maps to the real app:</b> a “vibe” selects one of the existing 9 camera presets (shown under each card); a “moment” is a keyframe the app generates a full camera for automatically — so Easy and Pro share the same underlying timeline. Switching to Pro just reveals the keyframe inspector and full track; nothing is thrown away.</span>
+  </div>
+
+  <!-- ============ the "add moment" popover, shown open ============ -->
+  <div class="section-label">
+    <h2 class="serif">Adding a moment</h2>
+    <span>the popover after tapping “Add moment here” — no camera math, just intent</span>
+    <div class="rule"></div>
+  </div>
+
+  <div class="popdemo">
+    <div class="pop">
+      <div class="ph">
+        <div class="t">Add a moment at 3.4 km</div>
+        <div class="s">What should happen here?</div>
+      </div>
+      <div class="opts">
+        <div class="opt">
+          <div class="oi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div>
+          <div class="ot"><div class="a">Slow down &amp; take it in</div><div class="b">Camera eases to a gentle pause</div></div>
+          <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+        </div>
+        <div class="opt">
+          <div class="oi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18"/></svg></div>
+          <div class="ot"><div class="a">Look around</div><div class="b">Orbits the spot — great for summits</div></div>
+          <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+        </div>
+        <div class="opt">
+          <div class="oi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3"/></svg></div>
+          <div class="ot"><div class="a">Show a photo or clip</div><div class="b">Holds on your media, then continues</div></div>
+          <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>tarahike.ph — Easy mode concept · sample mockup, static HTML</span>
+    <span>Cinematic Route tokens · Work Sans + Bitter</span>
+  </div>
+
+</div>
+</body>
+</html>
