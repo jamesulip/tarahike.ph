@@ -12,11 +12,9 @@ import {
   ChevronLeft,
   Image as ImageIcon,
   LayoutGrid,
-  MoreHorizontal,
   Pause,
   Play,
   Route as RouteIcon,
-  Settings,
   Upload,
   Video,
   X,
@@ -30,6 +28,7 @@ import { analyzeRoute, formatDistanceKm, formatDuration, formatElevation, sample
 import { cameraAt, generateKeyframes, type CinematicPreset, type Keyframe } from "@/lib/keyframes"
 import { PRESET_ICON } from "@/lib/presetIcons"
 import { BASEMAPS, addTerrainAndSky, basemapStyle } from "@/lib/basemap"
+import { inFrontOfCamera } from "@/lib/mapView"
 import { basemapKey, media, presetIdx, track } from "@/composables/useRoute"
 
 const router = useRouter()
@@ -45,8 +44,8 @@ const selMedia = ref<number | null>(null)
 const pinPx = ref<Record<number, { x: number; y: number }>>({})
 
 const mapContainer = ref<HTMLDivElement>()
+const dotEl = ref<HTMLDivElement>() // route dot — self-projected each frame in tick()
 const map = shallowRef<maplibregl.Map>()
-let marker: maplibregl.Marker | undefined
 let raf = 0
 let startTs = 0
 let ready = false
@@ -109,8 +108,21 @@ function tick(ts: number) {
   }
   const cam = cameraAt(kfs, progressT * videoDurationSec.value)
   if (cam) map.value.jumpTo({ center: [cam.lng, cam.lat], zoom: cam.zoom, bearing: cam.bearing, pitch: cam.pitch })
+  // Route dot: our own div, projected each frame like the media pins — NOT a
+  // maplibre Marker, whose internal terrain positioning is deferred during
+  // camera motion and visibly slides off the trail at the compressed preview
+  // speed. Hidden when the position falls behind the tilted camera.
   const pos = sampleRouteAtT(route, progressT)
-  marker?.setLngLat([pos.lng, pos.lat])
+  const dot = dotEl.value
+  if (dot) {
+    if (inFrontOfCamera(map.value, [pos.lng, pos.lat])) {
+      const p = map.value.project([pos.lng, pos.lat])
+      dot.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`
+      dot.style.display = "block"
+    } else {
+      dot.style.display = "none"
+    }
+  }
   projectPins()
 }
 
@@ -124,7 +136,8 @@ function projectPins() {
   pinPx.value = next
 }
 
-// Terrain + route line — everything a basemap swap wipes (markers are DOM, they survive).
+// Terrain + route line — everything a basemap swap wipes (markers are DOM,
+// they survive).
 function addSceneLayers(m: maplibregl.Map) {
   addTerrainAndSky(m)
   m.addSource("route", {
@@ -159,10 +172,6 @@ onMounted(() => {
   m.on("load", () => {
     m.resize()
     addSceneLayers(m)
-    // Route position marker (same as gpx-route-test).
-    const el = document.createElement("div")
-    el.className = "h-3.5 w-3.5 rounded-full border-2 border-white bg-orange-500 shadow-md"
-    marker = new maplibregl.Marker({ element: el }).setLngLat([gpxTrack.points[0].lon, gpxTrack.points[0].lat]).addTo(m)
     if (preset.value.key === "manual") fitRoute()
     ready = true
   })
@@ -195,8 +204,6 @@ function fitRoute() {
 onBeforeUnmount(() => {
   cancelAnimationFrame(raf)
   resizeObs?.disconnect()
-  marker?.remove()
-  marker = undefined
   map.value?.remove()
 })
 
@@ -227,14 +234,46 @@ function continueFlow() {
 </script>
 
 <template>
-  <div class="relative h-screen w-full overflow-hidden bg-[var(--surface-inverse)]">
+  <div class="relative flex h-screen w-full flex-col overflow-hidden bg-[var(--surface-inverse)]">
+    <!-- Desktop top bar (mobile keeps the floating glass bar over the map) -->
+    <header class="hidden h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-4 lg:flex">
+      <button
+        class="flex size-8 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        aria-label="Back to project setup"
+        @click="goBack"
+      >
+        <ChevronLeft :size="17" />
+      </button>
+      <div class="min-w-0">
+        <div class="truncate font-serif text-[15px] font-semibold leading-tight text-foreground">Route preview</div>
+        <div class="text-[11px] leading-tight text-muted-foreground">{{ gpxTrack.name }}</div>
+      </div>
+      <div class="flex-1" />
+      <button
+        class="flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        @click="togglePlay"
+      >
+        <span class="size-1.5 rounded-full" :class="playing ? 'animate-pulse bg-primary' : 'bg-muted-foreground/50'" />
+        {{ playing ? "Playing" : "Paused" }}
+      </button>
+    </header>
+
+    <!-- Main row: full-bleed flyover + desktop style panel -->
+    <div class="relative flex min-h-0 flex-1">
+      <div class="relative min-w-0 flex-1">
     <!-- Live map flyover. size-full (not just inset-0): maplibre-gl.css forces the
          container to position:relative, which cancels inset-0's stretch. -->
     <div ref="mapContainer" class="absolute inset-0 size-full" @click="flashToggle" />
+    <!-- Route dot — positioned per frame in tick() (see comment there) -->
+    <div
+      ref="dotEl"
+      class="pointer-events-none absolute left-0 top-0 z-[5] h-3.5 w-3.5 rounded-full border-2 border-white bg-orange-500 shadow-md"
+      style="will-change: transform; display: none"
+    />
 
-    <!-- Scrims -->
-    <div class="pointer-events-none absolute inset-x-0 top-0 h-[150px] bg-gradient-to-b from-black/55 to-transparent" />
-    <div class="pointer-events-none absolute inset-x-0 bottom-0 h-[300px] bg-gradient-to-t from-black/60 to-transparent" />
+    <!-- Scrims (mobile — behind the floating HUD) -->
+    <div class="pointer-events-none absolute inset-x-0 top-0 h-[150px] bg-gradient-to-b from-black/55 to-transparent lg:hidden" />
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 h-[300px] bg-gradient-to-t from-black/60 to-transparent lg:hidden" />
 
     <!-- Center play/pause -->
     <button
@@ -272,10 +311,11 @@ function continueFlow() {
       </div>
     </div>
 
-    <!-- Top bar -->
-    <div class="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-3.5 pb-2.5 pt-4">
+    <!-- Top bar (mobile — desktop uses the solid header) -->
+    <div class="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-3.5 pb-2.5 pt-4 lg:hidden">
       <button
         class="flex size-[34px] items-center justify-center rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] text-white backdrop-blur transition-all hover:bg-white/20 active:scale-90"
+        aria-label="Back to project setup"
         @click="goBack"
       >
         <ChevronLeft :size="18" />
@@ -284,22 +324,20 @@ function continueFlow() {
         <div class="font-serif text-[15px] font-bold text-white drop-shadow">Route preview</div>
         <div class="mt-px text-[11px] text-white/75">{{ gpxTrack.name }}</div>
       </div>
-      <button class="flex size-[34px] items-center justify-center rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] text-white backdrop-blur transition-all hover:bg-white/20 active:scale-90">
-        <MoreHorizontal :size="18" />
-      </button>
+      <div class="size-[34px]" aria-hidden="true" />
     </div>
 
-    <!-- Preset badge -->
-    <div class="absolute left-3.5 top-[74px] z-20 flex items-center gap-1.5 rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] py-[5px] pl-[5px] pr-3 text-white backdrop-blur">
+    <!-- Preset badge (mobile — the desktop panel shows the selection) -->
+    <div class="absolute left-3.5 top-[74px] z-20 flex items-center gap-1.5 rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] py-[5px] pl-[5px] pr-3 text-white backdrop-blur lg:hidden">
       <span class="flex size-6 items-center justify-center rounded-full bg-primary">
         <component :is="PRESET_ICON[preset.key]" :size="13" />
       </span>
       <span class="text-[12px] font-semibold">{{ preset.name }}</span>
     </div>
 
-    <!-- Live pill -->
+    <!-- Live pill (mobile — desktop's lives in the header) -->
     <button
-      class="absolute right-3.5 top-[78px] z-20 flex items-center gap-1.5 rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] px-2.5 py-[5px] text-[10px] font-semibold text-white backdrop-blur"
+      class="absolute right-3.5 top-[78px] z-20 flex items-center gap-1.5 rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] px-2.5 py-[5px] text-[10px] font-semibold text-white backdrop-blur lg:hidden"
       @click="togglePlay"
     >
       <span
@@ -309,19 +347,19 @@ function continueFlow() {
       {{ playing ? "Playing" : "Paused" }}
     </button>
 
-    <!-- Change style -->
+    <!-- Change style (mobile — the desktop panel embeds the pickers) -->
     <button
-      class="absolute bottom-[268px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white/92 px-[18px] py-[11px] text-[12.5px] font-bold text-foreground shadow-[0_6px_18px_rgba(0,0,0,0.25)] backdrop-blur transition-transform hover:scale-105 active:scale-95"
+      class="absolute bottom-[268px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white/92 px-[18px] py-[11px] text-[12.5px] font-bold text-foreground shadow-[0_6px_18px_rgba(0,0,0,0.25)] backdrop-blur transition-transform hover:scale-105 active:scale-95 lg:hidden"
       @click="gridOpen = true"
     >
       <LayoutGrid :size="13" />
       Change style
     </button>
 
-    <!-- Frosted stats sheet -->
+    <!-- Frosted stats sheet (mobile — the desktop panel replaces it) -->
     <!-- inset-x + max-w + mx-auto: full-width sheet on phones, centered HUD card on wider screens -->
     <Card
-      class="absolute inset-x-3.5 bottom-[30px] z-20 mx-auto w-auto max-w-md gap-0 rounded-[22px] border-[var(--sheet-border)] bg-[var(--sheet-fill)] p-4 py-4 shadow-[var(--shadow-card)] backdrop-blur-xl sm:w-full"
+      class="absolute inset-x-3.5 bottom-[30px] z-20 mx-auto w-auto max-w-md gap-0 rounded-[22px] border-[var(--sheet-border)] bg-[var(--sheet-fill)] p-4 py-4 shadow-[var(--shadow-card)] backdrop-blur-xl sm:w-full lg:hidden"
     >
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -354,13 +392,100 @@ function continueFlow() {
           Continue
           <ArrowRight :size="15" />
         </Button>
-        <Button variant="secondary" size="md" class="w-[46px] px-0">
-          <Settings :size="16" />
-        </Button>
       </div>
     </Card>
+      </div>
 
-    <!-- Grid picker (shadcn-vue Drawer) -->
+      <!-- Desktop style panel: stats + camera/map pickers, always visible -->
+      <aside class="hidden w-[360px] shrink-0 flex-col border-l border-border bg-card lg:flex" aria-label="Preview settings">
+        <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+          <div class="flex items-center justify-between">
+            <div class="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+              <RouteIcon :size="13" class="shrink-0" />
+              <span class="truncate">Loaded: {{ gpxTrack.name }}</span>
+            </div>
+            <button
+              class="flex shrink-0 items-center gap-1 py-1 text-[11.5px] font-semibold text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              @click="goBack"
+            >
+              <Upload :size="13" />
+              Change
+            </button>
+          </div>
+
+          <div class="mt-3 grid grid-cols-3 gap-2">
+            <div class="rounded-[8px] bg-muted/70 px-2.5 py-2.5">
+              <div class="mb-[3px] text-[10px] uppercase tracking-[0.03em] text-muted-foreground">Distance</div>
+              <div class="font-serif text-[14.5px] font-bold text-foreground">{{ stats.distance }}</div>
+            </div>
+            <div class="rounded-[8px] bg-muted/70 px-2.5 py-2.5">
+              <div class="mb-[3px] text-[10px] uppercase tracking-[0.03em] text-muted-foreground">Elev gain</div>
+              <div class="font-serif text-[14.5px] font-bold text-foreground">{{ stats.elev }}</div>
+            </div>
+            <div class="rounded-[8px] bg-muted/70 px-2.5 py-2.5">
+              <div class="mb-[3px] text-[10px] uppercase tracking-[0.03em] text-muted-foreground">Duration</div>
+              <div class="font-serif text-[14.5px] font-bold text-foreground">{{ stats.duration }}</div>
+            </div>
+          </div>
+
+          <div class="mb-2 mt-5 text-[10px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">Camera</div>
+          <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Camera preset">
+            <button
+              v-for="(p, i) in GRID_PRESETS"
+              :key="p.key"
+              role="radio"
+              :aria-checked="i === idx"
+              :title="p.desc"
+              class="rounded-[12px] border-[1.5px] p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              :class="i === idx ? 'border-primary bg-[var(--accent-tint)]' : 'border-border bg-background hover:border-primary/50'"
+              @click="pickPreset(i)"
+            >
+              <div class="relative flex h-12 w-full items-center justify-center rounded-[8px] bg-gradient-to-br from-[#2e4a3a] to-[#0f231a] text-white">
+                <component :is="PRESET_ICON[p.key]" :size="17" class="drop-shadow" />
+                <span
+                  v-if="i === idx"
+                  class="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground"
+                >
+                  <Check :size="10" />
+                </span>
+              </div>
+              <div class="mt-1.5 text-[12px] font-bold text-foreground">{{ p.name }}</div>
+              <div class="text-[10px] uppercase tracking-[0.04em] text-muted-foreground">{{ p.tag }}</div>
+            </button>
+          </div>
+
+          <div class="mb-2 mt-5 text-[10px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">Map</div>
+          <div class="flex flex-col gap-1" role="radiogroup" aria-label="Map style">
+            <button
+              v-for="b in BASEMAPS"
+              :key="b.key"
+              role="radio"
+              :aria-checked="b.key === basemapKey"
+              class="flex items-center gap-2 rounded-[10px] border-[1.5px] px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              :class="b.key === basemapKey ? 'border-primary bg-[var(--accent-tint)]' : 'border-border bg-background hover:border-primary/50'"
+              @click="basemapKey = b.key"
+            >
+              <span class="flex size-4 shrink-0 items-center justify-center">
+                <Check v-if="b.key === basemapKey" :size="13" class="text-primary" />
+              </span>
+              <span class="min-w-0">
+                <span class="block text-[12.5px] font-bold text-foreground">{{ b.name }}</span>
+                <span class="block text-[10.5px] leading-[1.35] text-muted-foreground">{{ b.desc }}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="border-t border-border p-4">
+          <Button variant="primary" class="w-full" @click="continueFlow">
+            Continue to editor
+            <ArrowRight :size="15" />
+          </Button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Grid picker (shadcn-vue Drawer — mobile) -->
     <Drawer v-model:open="gridOpen" :should-scale-background="false">
       <DrawerContent class="mx-auto w-full max-w-md bg-card px-[18px] pb-6 sm:max-w-2xl">
         <DrawerHeader class="gap-0 px-0 pb-3.5 pt-2">

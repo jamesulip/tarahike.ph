@@ -157,9 +157,20 @@ function onFrame(out: HTMLCanvasElement) {
   const dpr = window.devicePixelRatio || 1
   const w = Math.round(canvas.clientWidth * dpr)
   const h = Math.round(canvas.clientHeight * dpr)
+  if (w <= 0 || h <= 0) return
   if (canvas.width !== w) canvas.width = w
   if (canvas.height !== h) canvas.height = h
-  canvas.getContext("2d")?.drawImage(out, 0, 0, w, h)
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return
+  // Contain-fit, never stretch: if the preview box's aspect drifts from the
+  // output's (mid-relayout, stale measurements), letterbox instead of lying
+  // about what the encoded frame looks like.
+  const fit = Math.min(w / out.width, h / out.height)
+  const dw = Math.round(out.width * fit)
+  const dh = Math.round(out.height * fit)
+  ctx.fillStyle = "#000"
+  ctx.fillRect(0, 0, w, h)
+  ctx.drawImage(out, Math.round((w - dw) / 2), Math.round((h - dh) / 2), dw, dh)
 }
 
 async function render() {
@@ -319,10 +330,16 @@ function goBack() {
 
 onMounted(() => {
   if (!webCodecsAvailable()) phase.value = "unsupported"
-  resizeObs = new ResizeObserver(() => {
+  const measure = () => {
     const el = viewportEl.value
     if (el) vpSize.value = { w: el.clientWidth, h: el.clientHeight }
-  })
+  }
+  // Measure synchronously — ResizeObserver's first delivery rides the frame
+  // cycle, and a throttled/background tab can delay it indefinitely, leaving
+  // frameWidth at its 100% fallback (a giant wrong-aspect frame that also made
+  // the live render preview look distorted).
+  measure()
+  resizeObs = new ResizeObserver(measure)
   resizeObs.observe(viewportEl.value!)
 })
 
@@ -335,12 +352,34 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative h-screen w-full overflow-hidden bg-[var(--surface-inverse)]">
-    <!-- Offscreen export map — opacity 0 keeps GL rendering; display:none would break it -->
-    <div ref="mapContainer" class="pointer-events-none fixed left-0 top-0 -z-10 opacity-0" />
+  <div class="relative flex h-screen w-full flex-col overflow-hidden bg-[var(--surface-inverse)]">
+    <!-- Offscreen export map — opacity 0 keeps GL rendering; display:none would break it.
+         position must be INLINE: maplibre-gl.css forces .maplibregl-map to
+         position:relative, which beats the Tailwind `fixed` utility and would
+         drop the (output-sized!) container into normal flow, shoving the whole
+         page down for the duration of the render. -->
+    <div ref="mapContainer" class="pointer-events-none -z-10 opacity-0" style="position: fixed; left: 0; top: 0" />
 
-    <!-- Top bar -->
-    <div class="absolute inset-x-0 top-0 z-30 pt-4">
+    <!-- Desktop top bar (mobile keeps the floating glass bar) -->
+    <header class="hidden h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-4 lg:flex">
+      <button
+        class="flex size-8 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        aria-label="Back to editor"
+        @click="goBack"
+      >
+        <ChevronLeft :size="17" />
+      </button>
+      <div class="min-w-0">
+        <div class="truncate font-serif text-[15px] font-semibold leading-tight text-foreground">Export video</div>
+        <div class="text-[11px] leading-tight text-muted-foreground">{{ projectName || gpxTrack.name }}</div>
+      </div>
+    </header>
+
+    <!-- Main row: letterboxed frame + desktop settings panel -->
+    <div class="relative flex min-h-0 flex-1">
+      <div class="relative min-w-0 flex-1">
+    <!-- Top bar (mobile — desktop uses the solid header) -->
+    <div class="absolute inset-x-0 top-0 z-30 pt-4 lg:hidden">
       <div class="flex items-center px-3.5">
         <button
           class="flex size-8 items-center justify-center rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] text-white backdrop-blur"
@@ -357,7 +396,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Letterboxed frame -->
-    <div ref="viewportEl" class="absolute inset-x-4 bottom-[218px] top-[76px] flex items-center justify-center">
+    <div ref="viewportEl" class="absolute inset-x-4 bottom-[218px] top-[76px] flex items-center justify-center overflow-hidden lg:inset-x-10 lg:bottom-8 lg:top-8">
       <div :style="{ width: frameWidth }">
         <AspectRatio :ratio="resolvedRatio" class="overflow-hidden rounded-[14px] border border-white/10 bg-black shadow-[var(--shadow-card)]">
           <video
@@ -380,10 +419,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Bottom sheet -->
+      </div>
+
+    <!-- Settings — a frosted bottom sheet on mobile, the right panel on desktop (one node, restyled) -->
     <Card
-      class="absolute inset-x-3.5 bottom-[30px] z-20 mx-auto w-auto max-w-md gap-0 rounded-[22px] border-[var(--sheet-border)] bg-[var(--sheet-fill)] p-4 shadow-[var(--shadow-card)] backdrop-blur-xl sm:w-full"
+      class="absolute inset-x-3.5 bottom-[30px] z-20 mx-auto w-auto max-w-md gap-0 rounded-[22px] border-[var(--sheet-border)] bg-[var(--sheet-fill)] p-4 shadow-[var(--shadow-card)] backdrop-blur-xl sm:w-full lg:static lg:inset-auto lg:mx-0 lg:h-full lg:w-[360px] lg:max-w-none lg:shrink-0 lg:justify-start lg:overflow-y-auto lg:overscroll-contain lg:rounded-none lg:border-0 lg:border-l lg:border-border lg:bg-card lg:p-5 lg:shadow-none lg:backdrop-blur-none"
     >
+      <div class="mb-3 hidden font-serif text-[13.5px] font-semibold text-foreground lg:block">Export settings</div>
       <!-- Unsupported -->
       <template v-if="phase === 'unsupported'">
         <div class="text-[13px] font-medium text-foreground">This browser can't export video.</div>
@@ -512,5 +554,6 @@ onBeforeUnmount(() => {
         </div>
       </template>
     </Card>
+    </div>
   </div>
 </template>

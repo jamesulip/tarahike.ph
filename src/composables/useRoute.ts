@@ -47,7 +47,7 @@ export function hydrateRoute(gpxText: string, gpxName: string, savedMedia: Route
   seq = savedMedia.reduce((max, m) => Math.max(max, m.id + 1), seq)
 }
 
-export async function addMedia(files: FileList) {
+export async function addMedia(files: FileList | File[]) {
   const t = track.value
   const cum = t ? cumulativeDistances(t.points) : []
   for (const f of Array.from(files)) {

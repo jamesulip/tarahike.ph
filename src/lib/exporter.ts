@@ -1,6 +1,7 @@
 import type { Map as MapLibreMap } from "maplibre-gl"
 import { ArrayBufferTarget, Muxer } from "mp4-muxer"
 import { cameraAt, type Keyframe } from "./keyframes"
+import { inFrontOfCamera } from "./mapView"
 import type { RouteMedia } from "@/composables/useRoute"
 
 // Offline MP4 renderer: walks a precomputed frame schedule, drives a dedicated
@@ -244,6 +245,10 @@ function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
 function drawRouteDot(ctx: CanvasRenderingContext2D, map: MapLibreMap, inputs: ExportInputs, routeSec: number, W: number, H: number) {
   const pos = inputs.routePointAt(Math.min(routeSec / inputs.routeDurationSec, 1))
   if (!pos) return
+  // A free-framed keyframe can point the camera away from the marker; points
+  // behind the tilted camera still "project" — to mirrored, nonsense screen
+  // positions. Skip the dot rather than stamp it somewhere off the trail.
+  if (!inFrontOfCamera(map, pos)) return
   const p = map.project(pos)
   const cw = map.getContainer().clientWidth
   const k = cw > 0 ? W / cw : 1 // 1 under the DPR override; defensive otherwise
@@ -280,10 +285,14 @@ function drawMediaMarkers(ctx: CanvasRenderingContext2D, map: MapLibreMap, input
     const progress = inputs.routeDurationSec > 0 ? seg.atSec / inputs.routeDurationSec : 0
     const pos = inputs.routePointAt(Math.min(progress, 1))
     if (!pos) continue
+    // Points behind the tilted camera still "project" — to mirrored, nonsense
+    // screen positions. Also skip markers far outside the frame (nothing to draw).
+    if (!inFrontOfCamera(map, pos)) continue
     const p = map.project(pos)
-    
+
     const mx = p.x * k
     const my = p.y * k
+    if (mx < -chipSize || mx > W + chipSize || my < -chipSize || my > H + chipSize * 2) continue
     
     const chipY = my - chipSize + tailOffset - tailDiag
     const chipX = mx - chipSize / 2

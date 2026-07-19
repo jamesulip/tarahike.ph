@@ -11,7 +11,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 import maplibregl from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
-import { ChevronDown, ChevronLeft, Image as ImageIcon, Pause, Play, Plus, Redo2, Trash2, Undo2, Video as VideoIcon, X } from "@lucide/vue"
+import { ChevronDown, ChevronLeft, Image as ImageIcon, Pause, Play, Plus, Redo2, SkipBack, SkipForward, Trash2, Undo2, Video as VideoIcon, X } from "@lucide/vue"
 import { AspectRatio } from "@/components/ui/aspect-ratio"
 import { Button } from "@/components/ui/button"
 import {
@@ -29,7 +29,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { cameraAt, type Keyframe } from "@/lib/keyframes"
 import { BASEMAPS, addTerrainAndSky, basemapStyle, type BasemapKey } from "@/lib/basemap"
 import { CAMERA_PRESETS, MANUAL_PRESET } from "@/lib/presets"
-import { activeProjectId, deleteProject as removeProject } from "@/composables/usePersistence"
+import { activeProjectId, deleteProject as removeProject, projectName } from "@/composables/usePersistence"
 import {
   addKeyframe,
   beginKeyframeDrag,
@@ -52,16 +52,21 @@ import {
   resetTimeline,
   routeDurationSec,
   routePointAt,
+  selectedKfId,
   timelineSec,
   undo,
   updateKeyframe,
   videoSec,
 } from "@/composables/useKeyframes"
+import { fmtTime, parseDuration } from "@/lib/timeFormat"
 import { basemapKey, media, mediaFileUrl, placeMedia, presetIdx, resetRoute, track, type RouteMedia } from "@/composables/useRoute"
 import { ASPECTS, aspectKey, fitRatio, resetOverlays, toggleWidget, widgets, type AspectKey } from "@/composables/useOverlays"
 import { WIDGET_META, type WidgetKind } from "@/lib/overlayWidgets"
+import { inFrontOfCamera } from "@/lib/mapView"
 import { telemetryForTrack } from "@/lib/telemetry"
 import OverlayLayer from "@/components/OverlayLayer.vue"
+import MediaRail from "@/components/editor/MediaRail.vue"
+import InspectorPanel from "@/components/editor/InspectorPanel.vue"
 
 const router = useRouter()
 const gpxTrack = track.value! // guaranteed by the router guard
@@ -70,8 +75,8 @@ const hasTime = telemetryForTrack(gpxTrack).hasTime // speed widget needs GPX ti
 
 const mapContainer = ref<HTMLDivElement>()
 const trackEl = ref<HTMLDivElement>()
+const dotEl = ref<HTMLDivElement>() // route dot — self-projected each frame in tick()
 let map: maplibregl.Map | undefined
-let marker: maplibregl.Marker | undefined
 const mediaMarkers = new Map<number, maplibregl.Marker>()
 
 // Lucide image/video glyphs for media map markers (markers are plain DOM).
@@ -95,13 +100,6 @@ const progressPct = computed(() => (playback.timeSec / timelineSec.value) * 100)
 const fmtRate = (r: number) => `${r >= 10 ? Math.round(r) : Math.round(r * 10) / 10}×`
 const durationEditing = ref(false)
 const durationInput = ref("")
-
-/** "m:ss" or plain seconds → whole seconds (≥ 0), null when unparseable. */
-function parseDuration(text: string): number | null {
-  const m = text.match(/^(\d+):([0-5]?\d)$/)
-  const sec = m ? Number(m[1]) * 60 + Number(m[2]) : Number(text)
-  return Number.isFinite(sec) && sec >= 0 ? Math.round(sec) : null
-}
 
 const mediaDwellSec = computed(() => {
   return media.value
@@ -280,6 +278,16 @@ function placeAtPlayhead(m: RouteMedia) {
   placeMedia(m.id, rd > 0 ? Math.min(playback.timeSec / rd, 1) : 0)
 }
 
+/** Media rail (desktop): tapping a placed item = seek to its stop + open it,
+ * exactly like tapping its map marker or timeline dot. */
+function onRailSelect(m: RouteMedia) {
+  const s = mediaStops.value.find((x) => x.m.id === m.id)
+  if (!s) return
+  playback.playing = false
+  playback.timeSec = s.t
+  openMedia(s.m)
+}
+
 // Map markers for placed media (tap = seek there + open it), kept in sync with
 // the list so drag-replacing a dot moves its marker live.
 function syncMediaMarkers() {
@@ -374,6 +382,9 @@ function onKeydown(e: KeyboardEvent) {
   } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault()
     seekBy(e.key === "ArrowLeft" ? -5 : 5)
+  } else if (e.key === "[" || e.key === "]") {
+    e.preventDefault()
+    goNeighborKeyframe(e.key === "[" ? -1 : 1)
   } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
     e.preventDefault()
     if (e.shiftKey) redo()
@@ -381,10 +392,6 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-function fmtTime(sec: number) {
-  const s = Math.max(0, Math.round(sec))
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
-}
 const displayTime = (sec: number) => fmtTime(sec / playbackRate.value)
 
 function tick(ts: number) {
@@ -410,8 +417,22 @@ function tick(ts: number) {
     if (cam) map.jumpTo({ center: [cam.lng, cam.lat], zoom: cam.zoom, bearing: cam.bearing, pitch: cam.pitch })
   }
 
+  // Route dot: our own div, projected each frame (terrain-aware) — NOT a
+  // maplibre Marker, whose internal terrain positioning is deferred during
+  // camera motion and visibly slides off the trail at compressed playback
+  // speeds (it only snapped back on pause). Hidden when the position falls
+  // behind the tilted camera (project() would give a mirrored phantom).
   const pos = currentRoutePoint.value
-  if (pos) marker?.setLngLat(pos)
+  const dot = dotEl.value
+  if (pos && dot && map) {
+    if (inFrontOfCamera(map, pos)) {
+      const p = map.project(pos)
+      dot.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`
+      dot.style.display = "block"
+    } else {
+      dot.style.display = "none"
+    }
+  }
 }
 
 function togglePlay() {
@@ -421,14 +442,24 @@ function togglePlay() {
     lastStopId = null // fresh run — media stops fire again
   }
   playback.playing = !playback.playing
-  if (playback.playing) selectedId.value = null
+  if (playback.playing) selectedKfId.value = null
+}
+
+/** Step the playhead to the neighboring keyframe (desktop transport, [ / ] keys).
+ * Keyframes stay sorted by t, so the first/last match around the playhead wins. */
+function goNeighborKeyframe(dir: -1 | 1) {
+  const kfs = keyframes.value
+  if (!kfs.length) return
+  const t = playback.timeSec
+  const target = dir === 1 ? kfs.find((k) => k.t > t + 0.05) : [...kfs].reverse().find((k) => k.t < t - 0.05)
+  if (target) goToKeyframe(target)
 }
 
 // ---- Keyframe select / retime ----
-// Tap a diamond: select it and fly the camera to that shot (a pill offers
-// Update / Remove). Drag it along the track to retime. Tapping again deselects.
-const selectedId = ref<number | null>(null)
-const selectedKf = computed(() => keyframes.value.find((k) => k.id === selectedId.value))
+// Tap a diamond: select it and fly the camera to that shot (the mobile pill or
+// the desktop inspector offers Update / Remove). Drag it along the track to
+// retime. Tapping again deselects. Selection state lives in useKeyframes.
+const selectedKf = computed(() => keyframes.value.find((k) => k.id === selectedKfId.value))
 let dragKf: { id: number; startX: number; started: boolean } | null = null
 
 function kfPointerDown(e: PointerEvent, k: Keyframe) {
@@ -442,23 +473,28 @@ function kfPointerMove(e: PointerEvent) {
     dragKf.started = true
     beginKeyframeDrag()
     playback.playing = false
-    selectedId.value = dragKf.id
+    selectedKfId.value = dragKf.id
   }
   const rect = trackEl.value!.getBoundingClientRect()
   const t = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1) * timelineSec.value
   moveKeyframe(dragKf.id, t)
   playback.timeSec = t
 }
+/** Tap/Enter on a diamond: toggle selection, flying to the shot on select. */
+function tapKeyframe(k: Keyframe) {
+  if (selectedKfId.value === k.id) {
+    selectedKfId.value = null
+  } else {
+    selectedKfId.value = k.id
+    goToKeyframe(k)
+  }
+}
+
 function kfPointerUp() {
   if (!dragKf) return
   if (!dragKf.started) {
-    if (selectedId.value === dragKf.id) {
-      selectedId.value = null
-    } else {
-      selectedId.value = dragKf.id
-      const kf = keyframes.value.find((k) => k.id === dragKf!.id)
-      if (kf) goToKeyframe(kf)
-    }
+    const kf = keyframes.value.find((k) => k.id === dragKf!.id)
+    if (kf) tapKeyframe(kf)
   }
   dragKf = null
 }
@@ -488,11 +524,11 @@ function commitKfTime() {
 }
 
 function updateSelected() {
-  if (selectedId.value !== null) updateKeyframe(selectedId.value)
+  if (selectedKfId.value !== null) updateKeyframe(selectedKfId.value)
 }
 function removeSelected() {
-  if (selectedId.value !== null) removeKeyframe(selectedId.value)
-  selectedId.value = null
+  if (selectedKfId.value !== null) removeKeyframe(selectedKfId.value)
+  selectedKfId.value = null
 }
 
 // ---- Timeline scrub (pointer-captured drag on the track row) ----
@@ -504,7 +540,7 @@ function scrubTo(e: PointerEvent) {
 function scrubStart(e: PointerEvent) {
   scrubbing = true
   playback.playing = false
-  selectedId.value = null
+  selectedKfId.value = null
   mediaStop.value = null
   lastStopId = null
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
@@ -517,7 +553,8 @@ function scrubEnd() {
   scrubbing = false
 }
 
-// Terrain + route line — everything a basemap swap wipes (markers are DOM, they survive).
+// Terrain + route line — everything a basemap swap wipes (markers are DOM,
+// they survive).
 function addSceneLayers(m: maplibregl.Map) {
   addTerrainAndSky(m)
   m.addSource("route", {
@@ -562,12 +599,6 @@ onMounted(() => {
     if (!map) return
     map.resize()
     addSceneLayers(map)
-
-    // Route position marker (same as gpx-route-test).
-    const el = document.createElement("div")
-    el.className = "h-3.5 w-3.5 rounded-full border-2 border-white bg-orange-500 shadow-md"
-    marker = new maplibregl.Marker({ element: el }).setLngLat([gpxTrack.points[0].lon, gpxTrack.points[0].lat]).addTo(map)
-
     syncMediaMarkers()
 
     const b = gpxTrack.bounds
@@ -577,11 +608,15 @@ onMounted(() => {
   // Grabbing the map pauses playback so the user can frame a keyframe.
   for (const ev of ["mousedown", "touchstart", "wheel"] as const) map.on(ev, () => (playback.playing = false))
 
-  resizeObs = new ResizeObserver(() => {
+  const measureViewport = () => {
     const el = viewportEl.value
     if (el) vpSize.value = { w: el.clientWidth, h: el.clientHeight }
     map?.resize()
-  })
+  }
+  // Synchronous first measure — ResizeObserver's initial delivery rides the
+  // frame cycle and can lag in a throttled tab, collapsing the letterbox.
+  measureViewport()
+  resizeObs = new ResizeObserver(measureViewport)
   resizeObs.observe(viewportEl.value!)
   resizeObs.observe(mapContainer.value!)
   window.addEventListener("keydown", onKeydown)
@@ -593,8 +628,6 @@ onBeforeUnmount(() => {
   clearTimeout(mediaTimer)
   cancelAnimationFrame(raf)
   resizeObs?.disconnect()
-  marker?.remove()
-  marker = undefined
   for (const mk of mediaMarkers.values()) mk.remove()
   mediaMarkers.clear()
   playback.playing = false
@@ -626,16 +659,96 @@ async function deleteProject() {
 </script>
 
 <template>
-  <div class="relative h-screen w-full overflow-hidden bg-card">
-    <!-- Map viewport (interactive — frame shots by hand), letterboxed to the frame aspect -->
-    <div ref="viewportEl" class="absolute inset-x-0 top-0 bottom-[248px] flex items-center justify-center bg-black">
+  <div class="relative flex h-screen w-full flex-col overflow-hidden bg-card">
+    <!-- Desktop top bar (mobile keeps the floating glass bar over the map) -->
+    <header class="hidden h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-4 lg:flex">
+      <TooltipProvider :delay-duration="350">
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <button
+              class="flex size-8 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              aria-label="Back to preview"
+              @click="goBack"
+            >
+              <ChevronLeft :size="17" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Back to preview</TooltipContent>
+        </Tooltip>
+        <div class="min-w-0">
+          <div class="truncate font-serif text-[15px] font-semibold leading-tight text-foreground">{{ projectName || gpxTrack.name }}</div>
+          <div class="text-[11px] leading-tight text-muted-foreground">Keyframe editor · {{ preset.name }}{{ preset.key === "manual" ? "" : " preset" }}</div>
+        </div>
+        <div class="flex-1" />
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <button
+              class="flex size-8 items-center justify-center rounded-[9px] bg-muted text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:pointer-events-none disabled:opacity-35"
+              :disabled="!canUndo"
+              aria-label="Undo"
+              @click="undo"
+            >
+              <Undo2 :size="15" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Undo · ⌘Z</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <button
+              class="flex size-8 items-center justify-center rounded-[9px] bg-muted text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:pointer-events-none disabled:opacity-35"
+              :disabled="!canRedo"
+              aria-label="Redo"
+              @click="redo"
+            >
+              <Redo2 :size="15" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Redo · ⇧⌘Z</TooltipContent>
+        </Tooltip>
+        <div class="mx-1 h-6 w-px bg-border" />
+        <div v-if="confirmDelete" class="flex items-center gap-1 rounded-full bg-muted py-1 pl-3 pr-1 text-[12px] font-medium text-foreground">
+          <span>Remove this route and its edits?</span>
+          <button class="rounded-full px-2.5 py-0.5 font-semibold text-destructive" @click="deleteProject">Delete</button>
+          <button class="rounded-full px-2.5 py-0.5 text-muted-foreground" @click="confirmDelete = false">Cancel</button>
+        </div>
+        <Tooltip v-else>
+          <TooltipTrigger as-child>
+            <button
+              class="flex size-8 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-muted hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              aria-label="Delete route"
+              @click="confirmDelete = true"
+            >
+              <Trash2 :size="15" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Delete route</TooltipContent>
+        </Tooltip>
+        <Button variant="primary" size="sm" @click="exportVideo">Export</Button>
+      </TooltipProvider>
+    </header>
+
+    <!-- Main row: canvas column flanked by the desktop rails -->
+    <div class="relative flex min-h-0 flex-1">
+      <MediaRail @select="onRailSelect" />
+      <!-- Center canvas column -->
+      <div class="relative flex min-w-0 flex-1 flex-col">
+    <!-- Map viewport (interactive — frame shots by hand), letterboxed to the frame aspect.
+         Flex child (not absolute) so desktop side panes can sit next to it. -->
+    <div ref="viewportEl" class="relative flex min-h-0 flex-1 items-center justify-center bg-black">
       <div :style="{ width: frameWidth }">
         <AspectRatio :ratio="frameRatio">
           <div ref="mapContainer" class="size-full" />
+          <!-- Route dot — positioned per frame in tick() (see comment there) -->
+          <div
+            ref="dotEl"
+            class="pointer-events-none absolute left-0 top-0 h-3.5 w-3.5 rounded-full border-2 border-white bg-orange-500 shadow-md"
+            style="will-change: transform; display: none"
+          />
           <OverlayLayer />
         </AspectRatio>
       </div>
-      <div class="pointer-events-none absolute inset-x-0 top-0 h-[110px] bg-gradient-to-b from-black/50 to-transparent" />
+      <div class="pointer-events-none absolute inset-x-0 top-0 h-[110px] bg-gradient-to-b from-black/50 to-transparent lg:hidden" />
 
       <!-- Media stop — playback pauses here and the shot fades in -->
       <Transition name="fade">
@@ -687,94 +800,140 @@ async function deleteProject() {
           </div>
         </div>
       </Transition>
-    </div>
 
-    <!-- Time badge -->
-    <div
-      v-if="!confirmDelete"
-      class="absolute left-1/2 top-[104px] z-20 -translate-x-1/2 rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] px-3 py-1 text-[11px] font-medium text-white backdrop-blur"
-    >
-      {{ displayTime(playback.timeSec) }} / {{ displayTime(playEnd) }}
-    </div>
+      <!-- Time badge (mobile — desktop reads time in the transport) -->
+      <div
+        v-if="!confirmDelete"
+        class="absolute left-1/2 top-[104px] z-20 -translate-x-1/2 rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] px-3 py-1 text-[11px] font-medium text-white backdrop-blur lg:hidden"
+      >
+        {{ displayTime(playback.timeSec) }} / {{ displayTime(playEnd) }}
+      </div>
 
-    <!-- Delete confirm -->
-    <div
-      v-else
-      class="absolute left-1/2 top-[104px] z-30 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] py-1 pl-3 pr-1 text-[11px] font-medium text-white backdrop-blur"
-    >
-      <span>Remove this route and its edits?</span>
-      <button class="rounded-full px-2.5 py-0.5 font-semibold text-red-300" @click="deleteProject">Delete</button>
-      <button class="rounded-full px-2.5 py-0.5 text-white/80" @click="confirmDelete = false">Cancel</button>
-    </div>
+      <!-- Delete confirm (mobile — desktop's inline confirm lives in the header) -->
+      <div
+        v-else
+        class="absolute left-1/2 top-[104px] z-30 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] py-1 pl-3 pr-1 text-[11px] font-medium text-white backdrop-blur lg:hidden"
+      >
+        <span>Remove this route and its edits?</span>
+        <button class="rounded-full px-2.5 py-0.5 font-semibold text-red-300" @click="deleteProject">Delete</button>
+        <button class="rounded-full px-2.5 py-0.5 text-white/80" @click="confirmDelete = false">Cancel</button>
+      </div>
 
-    <!-- Top bar -->
-    <div class="absolute inset-x-0 top-0 z-30 pt-4">
-      <div class="flex items-center justify-between px-3.5">
-        <TooltipProvider :delay-duration="350">
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <button
-                class="flex size-8 items-center justify-center rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] text-white backdrop-blur"
-                aria-label="Back to preview"
-                @click="goBack"
-              >
-                <ChevronLeft :size="16" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Back to preview</TooltipContent>
-          </Tooltip>
-          <div class="flex items-center gap-1.5">
+      <!-- Top bar (mobile — desktop uses the solid header) -->
+      <div class="absolute inset-x-0 top-0 z-30 pt-4 lg:hidden">
+        <div class="flex items-center justify-between px-3.5">
+          <TooltipProvider :delay-duration="350">
             <Tooltip>
               <TooltipTrigger as-child>
                 <button
                   class="flex size-8 items-center justify-center rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] text-white backdrop-blur"
-                  aria-label="Delete route"
-                  @click="confirmDelete = !confirmDelete"
+                  aria-label="Back to preview"
+                  @click="goBack"
                 >
-                  <Trash2 :size="15" />
+                  <ChevronLeft :size="16" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">Delete route</TooltipContent>
+              <TooltipContent side="bottom">Back to preview</TooltipContent>
             </Tooltip>
-            <Button variant="primary" size="sm" @click="exportVideo">Export</Button>
-          </div>
-        </TooltipProvider>
+            <div class="flex items-center gap-1.5">
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <button
+                    class="flex size-8 items-center justify-center rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] text-white backdrop-blur"
+                    aria-label="Delete route"
+                    @click="confirmDelete = !confirmDelete"
+                  >
+                    <Trash2 :size="15" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Delete route</TooltipContent>
+              </Tooltip>
+              <Button variant="primary" size="sm" @click="exportVideo">Export</Button>
+            </div>
+          </TooltipProvider>
+        </div>
+        <div class="pt-1 pb-2 text-center text-[11px] font-medium text-white/80">
+          Keyframe editor · {{ preset.name }}{{ preset.key === "manual" ? "" : " preset" }}
+        </div>
       </div>
-      <div class="pt-1 pb-2 text-center text-[11px] font-medium text-white/80">
-        Keyframe editor · {{ preset.name }}{{ preset.key === "manual" ? "" : " preset" }}
+
+      <!-- Selected keyframe actions (mobile pill — desktop edits in the inspector) -->
+      <div
+        v-if="selectedKf"
+        class="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] py-1 pl-3 pr-1 text-[11px] font-medium text-white backdrop-blur lg:hidden"
+      >
+        <span>Keyframe ·</span>
+        <input
+          :value="kfTimeEditing ? kfTimeInput : displayTime(selectedKf.t)"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Keyframe time"
+          title="Type m:ss to move this keyframe"
+          class="w-11 rounded-full bg-white/15 px-1.5 py-0.5 text-center text-[11px] font-semibold tabular-nums text-white outline-none transition-shadow focus:ring-2 focus:ring-white/40"
+          @input="kfTimeInput = ($event.target as HTMLInputElement).value"
+          @focus="startKfTimeEdit"
+          @blur="commitKfTime"
+          @keydown.enter="($event.target as HTMLInputElement).blur()"
+        >
+        <button class="rounded-full px-2.5 py-0.5 font-semibold" title="Replace with the current view" @click="updateSelected">Update</button>
+        <button class="rounded-full px-2.5 py-0.5 text-red-300" @click="removeSelected">Remove</button>
+        <button class="flex size-5 items-center justify-center rounded-full text-white/70" aria-label="Deselect" @click="selectedKfId = null">
+          <X :size="12" />
+        </button>
       </div>
     </div>
 
-    <!-- Selected keyframe actions -->
-    <div
-      v-if="selectedKf"
-      class="absolute bottom-[260px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--glass-border)] bg-[var(--glass-fill)] py-1 pl-3 pr-1 text-[11px] font-medium text-white backdrop-blur"
-    >
-      <span>Keyframe ·</span>
-      <input
-        :value="kfTimeEditing ? kfTimeInput : displayTime(selectedKf.t)"
-        type="text"
-        inputmode="numeric"
-        aria-label="Keyframe time"
-        title="Type m:ss to move this keyframe"
-        class="w-11 rounded-full bg-white/15 px-1.5 py-0.5 text-center text-[11px] font-semibold tabular-nums text-white outline-none transition-shadow focus:ring-2 focus:ring-white/40"
-        @input="kfTimeInput = ($event.target as HTMLInputElement).value"
-        @focus="startKfTimeEdit"
-        @blur="commitKfTime"
-        @keydown.enter="($event.target as HTMLInputElement).blur()"
-      >
-      <button class="rounded-full px-2.5 py-0.5 font-semibold" title="Replace with the current view" @click="updateSelected">Update</button>
-      <button class="rounded-full px-2.5 py-0.5 text-red-300" @click="removeSelected">Remove</button>
-      <button class="flex size-5 items-center justify-center rounded-full text-white/70" aria-label="Deselect" @click="selectedId = null">
-        <X :size="12" />
-      </button>
+        <!-- Desktop transport — under the canvas, inside the center column -->
+        <div class="hidden h-12 shrink-0 items-center justify-center gap-2 border-t border-border bg-card px-4 lg:flex">
+          <TooltipProvider :delay-duration="350">
+            <span class="w-12 text-right text-[12px] font-semibold tabular-nums text-muted-foreground">{{ displayTime(playback.timeSec) }}</span>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <button
+                  class="flex size-8 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  aria-label="Previous keyframe"
+                  @click="goNeighborKeyframe(-1)"
+                >
+                  <SkipBack :size="14" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">Previous keyframe · [</TooltipContent>
+            </Tooltip>
+            <button
+              class="flex size-9 items-center justify-center rounded-full bg-foreground text-background transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-40"
+              :disabled="duration <= 0"
+              :aria-label="playback.playing ? 'Pause' : 'Play'"
+              @click="togglePlay"
+            >
+              <Pause v-if="playback.playing" :size="14" />
+              <Play v-else :size="15" class="ml-0.5" />
+            </button>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <button
+                  class="flex size-8 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  aria-label="Next keyframe"
+                  @click="goNeighborKeyframe(1)"
+                >
+                  <SkipForward :size="14" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">Next keyframe · ]</TooltipContent>
+            </Tooltip>
+            <span class="w-12 text-[12px] font-semibold tabular-nums text-muted-foreground">{{ displayTime(playEnd) }}</span>
+          </TooltipProvider>
+        </div>
+      </div>
+      <InspectorPanel />
     </div>
 
     <!-- Dock — multi-track timeline (design: timeline-variations §A) -->
-    <div class="absolute inset-x-0 bottom-0 z-20 flex h-[248px] flex-col border-t border-border bg-card px-4 pt-3">
-      <div class="mx-auto flex w-full max-w-3xl flex-1 flex-col">
-      <!-- Toolbar -->
-      <div class="flex items-center gap-2">
+    <div class="flex h-[248px] shrink-0 flex-col border-t border-border bg-card px-4 pt-3 lg:h-auto lg:px-5 lg:pb-3">
+      <div class="mx-auto flex w-full max-w-3xl flex-1 flex-col lg:max-w-none">
+      <!-- Toolbar (mobile — desktop splits these controls into the inspector + timeline bar) -->
+      <div class="flex items-center gap-2 lg:hidden">
         <TooltipProvider :delay-duration="350">
           <Tooltip>
             <TooltipTrigger as-child>
@@ -868,6 +1027,8 @@ async function deleteProject() {
           :value="durationEditing ? durationInput : videoSec ? fmtTime(videoSec) : ''"
           type="text"
           inputmode="numeric"
+          autocomplete="off"
+          spellcheck="false"
           :placeholder="fmtTime(playEnd)"
           aria-label="Video duration"
           :title="videoSec ? `Video runs ${fmtTime(videoSec)} — ${fmtRate(playbackRate)} route speed` : 'Video runs the route in real time — type m:ss to compress it'"
@@ -920,6 +1081,35 @@ async function deleteProject() {
         </Button>
       </div>
 
+      <!-- Timeline toolbar (desktop — frame/map/data/duration/density live in the inspector) -->
+      <div class="hidden items-center gap-2.5 lg:flex">
+        <Button variant="inverse" size="sm" @click="addKeyframe">
+          <Plus :size="13" />
+          Keyframe
+        </Button>
+        <DropdownMenu v-if="unplaced.length">
+          <DropdownMenuTrigger
+            class="flex h-[30px] items-center gap-1.5 rounded-[9px] bg-muted px-2.5 text-[12px] font-semibold tabular-nums text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+            :title="`${unplaced.length} media without a place on the route`"
+          >
+            <ImageIcon :size="13" />
+            {{ unplaced.length }} to place
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" class="max-w-60">
+            <DropdownMenuLabel>Place at playhead · {{ displayTime(playback.timeSec) }}</DropdownMenuLabel>
+            <DropdownMenuItem v-for="m in unplaced" :key="m.id" @click="placeAtPlayhead(m)">
+              <VideoIcon v-if="m.kind === 'video'" :size="13" class="shrink-0 text-muted-foreground" />
+              <ImageIcon v-else :size="13" class="shrink-0 text-muted-foreground" />
+              <span class="truncate">{{ m.name }}</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <span class="text-[12px] tabular-nums text-muted-foreground">
+          {{ keyframes.length }} {{ keyframes.length === 1 ? "keyframe" : "keyframes" }} · {{ displayTime(playEnd) }}
+          <template v-if="mediaDwellSec > 0"> · +{{ fmtTime(mediaDwellSec) }} media = {{ fmtTime((videoSec || playEnd) + mediaDwellSec) }} total</template>
+        </span>
+      </div>
+
       <!-- Multi-track timeline: ruler + camera/speed lanes + filmstrip, one playhead -->
       <div
         ref="trackEl"
@@ -948,17 +1138,22 @@ async function deleteProject() {
           <div
             v-for="k in keyframes"
             :key="k.id"
-            class="absolute top-1/2 flex size-7 -translate-x-1/2 -translate-y-1/2 cursor-pointer touch-none items-center justify-center"
+            role="button"
+            tabindex="0"
+            class="group absolute top-1/2 flex size-7 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 active:cursor-grabbing"
             :style="{ left: (k.t / timelineSec) * 100 + '%' }"
             :title="displayTime(k.t)"
+            :aria-label="`Keyframe at ${displayTime(k.t)}`"
+            :aria-pressed="k.id === selectedKfId"
             @pointerdown.stop="kfPointerDown($event, k)"
             @pointermove="kfPointerMove"
             @pointerup="kfPointerUp"
             @pointercancel="kfPointerUp"
+            @keydown.enter.prevent="tapKeyframe(k)"
           >
             <div
-              class="size-2.5 rotate-45 border-2 border-primary transition-transform"
-              :class="k.id === selectedId ? 'scale-125 bg-primary' : 'bg-primary-foreground'"
+              class="size-2.5 rotate-45 border-2 border-primary transition-transform group-hover:scale-125"
+              :class="k.id === selectedKfId ? 'scale-125 bg-primary' : 'bg-primary-foreground'"
             />
           </div>
         </div>
@@ -976,28 +1171,36 @@ async function deleteProject() {
           <div
             v-for="s in mediaStops"
             :key="s.m.id"
-            class="absolute top-1/2 flex size-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer touch-none items-center justify-center"
+            role="button"
+            tabindex="0"
+            class="group absolute top-1/2 flex size-6 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 active:cursor-grabbing"
             :style="{ left: (s.t / timelineSec) * 100 + '%' }"
             :title="s.m.name"
+            :aria-label="`${s.m.name} at ${displayTime(s.t)}`"
             @pointerdown.stop="mediaPointerDown($event, s.m.id)"
             @pointermove="mediaPointerMove"
             @pointerup="mediaPointerUp"
             @pointercancel="mediaPointerUp"
+            @keydown.enter.prevent="onRailSelect(s.m)"
           >
-            <div class="size-2 rounded-full border border-white bg-orange-500 shadow-sm" />
+            <div class="size-2 rounded-full border border-white bg-orange-500 shadow-sm transition-transform group-hover:scale-125" />
           </div>
         </div>
 
         <!-- Playhead crossing all lanes -->
         <div class="pointer-events-none absolute inset-x-0 bottom-0 top-[14px]">
           <div class="absolute bottom-0 top-0 w-0.5 -translate-x-1/2 bg-foreground" :style="{ left: progressPct + '%' }">
-            <div class="absolute -top-1 left-1/2 size-3 -translate-x-1/2 rounded-full bg-foreground shadow-[0_1px_4px_rgba(0,0,0,0.25)]" />
+            <div class="absolute -top-1 left-1/2 size-3 -translate-x-1/2 rounded-full bg-foreground shadow-[0_1px_4px_rgba(0,0,0,0.25)] lg:hidden" />
+            <!-- Desktop: the head carries the time, like an NLE -->
+            <div class="absolute -top-[18px] left-1/2 hidden -translate-x-1/2 whitespace-nowrap rounded-[5px] bg-foreground px-1.5 py-0.5 text-[9px] font-bold tabular-nums leading-none text-background shadow-[0_1px_4px_rgba(0,0,0,0.25)] lg:block">
+              {{ displayTime(playback.timeSec) }}
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- Transport -->
-      <div class="mt-auto flex items-center justify-center gap-4 pb-[18px] pt-2.5">
+      <!-- Transport (mobile — desktop's lives under the canvas) -->
+      <div class="mt-auto flex items-center justify-center gap-4 pb-[18px] pt-2.5 lg:hidden">
         <span class="w-10 text-[12px] font-semibold tabular-nums text-muted-foreground">{{ displayTime(playback.timeSec) }}</span>
         <button
           class="flex size-[42px] items-center justify-center rounded-full bg-foreground text-background transition-opacity disabled:opacity-40"

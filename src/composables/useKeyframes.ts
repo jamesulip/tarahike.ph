@@ -15,6 +15,11 @@ export const playback = reactive({
   timeSec: 0,
 })
 
+/** Timeline selection (editor UI state — the pill on mobile, the inspector on
+ * desktop). Lives here so both can bind it without prop-drilling; not persisted. */
+export const selectedKfId = ref<number | null>(null)
+
+
 export const duration = computed(() => keyframes.value[keyframes.value.length - 1]?.t ?? 0)
 
 let nextId = 1
@@ -116,6 +121,7 @@ export function initTimeline(presetKey: string) {
   nextId += keyframes.value.length
   undoStack.value = []
   redoStack.value = []
+  selectedKfId.value = null
   playback.playing = false
   playback.timeSec = 0
 }
@@ -126,15 +132,20 @@ export function timelineSnapshot() {
 }
 
 /** Rebuild the timeline from a persisted project (usePersistence, on startup).
- * A null key means the editor was never opened — initTimeline still generates. */
+ * A null key means the editor was never opened — initTimeline still generates.
+ * Ids are sanitized: a record carrying missing/NaN keyframe ids (bad import,
+ * damaged save) would poison `nextId` (NaN forever) and make selection
+ * impossible (NaN === NaN is false) — re-id anything non-finite instead. */
 export function hydrateTimeline(snap: { key: string | null; keyframes: Keyframe[]; density: number; videoSec: number | null }) {
   initializedFor = snap.key
-  keyframes.value = snap.keyframes.map((k) => ({ ...k }))
+  let seq = snap.keyframes.reduce((max, k) => (Number.isFinite(k.id) ? Math.max(max, k.id + 1) : max), nextId)
+  keyframes.value = snap.keyframes.map((k) => (Number.isFinite(k.id) ? { ...k } : { ...k, id: seq++ }))
+  nextId = seq
   density.value = snap.density
   videoSec.value = snap.videoSec ?? null
-  nextId = snap.keyframes.reduce((max, k) => Math.max(max, k.id + 1), nextId)
   undoStack.value = []
   redoStack.value = []
+  selectedKfId.value = null
   playback.playing = false
   playback.timeSec = 0
 }
@@ -145,6 +156,7 @@ export function resetTimeline() {
   keyframes.value = []
   undoStack.value = []
   redoStack.value = []
+  selectedKfId.value = null
   density.value = 1
   videoSec.value = null
   playback.playing = false
