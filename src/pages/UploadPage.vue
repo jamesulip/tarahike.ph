@@ -5,7 +5,7 @@
 // track from the photos' GPS fixes ordered by capture timestamp (lib/mediaTrack).
 import { computed, onMounted, ref, watch } from "vue"
 import { useRouter } from "vue-router"
-import { ArrowRight, Camera, ChevronLeft, Image as ImageIcon, Mountain, Route, Video, X } from "@lucide/vue"
+import { ArrowRight, Camera, ChevronLeft, Image as ImageIcon, Link2, Mountain, Route, Video, X } from "@lucide/vue"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dropzone } from "@/components/ui/dropzone"
@@ -16,6 +16,8 @@ import { PRESET_ICON } from "@/lib/presetIcons"
 import { buildGpxFromMedia } from "@/lib/mediaTrack"
 import { addMedia, discardRoute, gpxError, importGpx, media, mediaUrl, removeMedia, track } from "@/composables/useRoute"
 import { activeProjectId, createProject, ensureDraft, projectName } from "@/composables/usePersistence"
+import { connectStrava, handleStravaCallback, stravaAthlete, stravaConfigured, stravaError } from "@/composables/useStrava"
+import StravaActivityDrawer from "@/components/StravaActivityDrawer.vue"
 
 const router = useRouter()
 const dragging = ref(false)
@@ -23,11 +25,29 @@ const gpxInput = ref<HTMLInputElement>()
 const mediaInput = ref<HTMLInputElement>()
 const photosInput = ref<HTMLInputElement>()
 const buildingTrack = ref(false)
+const stravaOpen = ref(false)
 
 // Draft until Create; a created project autosaves and the button becomes Continue.
 const created = computed(() => !!activeProjectId.value)
 
-onMounted(ensureDraft)
+onMounted(async () => {
+  ensureDraft()
+  // Returning from Strava's consent screen lands back here with ?code=…
+  const q = new URLSearchParams(location.search)
+  if (q.has("code") || q.has("error")) {
+    const handled = await handleStravaCallback(q)
+    if (handled) {
+      router.replace({ query: {} }) // clean the one-time code out of the URL
+      if (stravaAthlete.value) stravaOpen.value = true
+    }
+  }
+})
+
+/** Connect on first tap; once connected, open the activity picker. */
+function fromStrava() {
+  if (stravaAthlete.value) stravaOpen.value = true
+  else connectStrava()
+}
 
 // Prefill the name from the track once, but never overwrite a user's edit.
 watch(track, (t) => {
@@ -138,6 +158,10 @@ async function finish() {
           <div class="text-center text-[11px] text-muted-foreground">
             No GPX? Photos with GPS build the route — timestamps set the order.
           </div>
+          <Button v-if="stravaConfigured" variant="secondary" class="w-full" @click="fromStrava">
+            <Link2 :size="15" />
+            {{ stravaAthlete ? "Import from Strava" : "Connect Strava" }}
+          </Button>
           <Button variant="secondary" class="w-full" @click="trySample">
             <Mountain :size="15" />
             Try sample route
@@ -155,7 +179,7 @@ async function finish() {
         >
 
         <div class="mt-3.5 min-h-4 text-center text-[11.5px] font-semibold text-destructive" aria-live="polite">
-          {{ gpxError ?? "" }}
+          {{ gpxError ?? stravaError ?? "" }}
         </div>
 
         <div class="mt-auto py-5">
@@ -260,5 +284,7 @@ async function finish() {
         </div>
       </template>
     </div>
+
+    <StravaActivityDrawer v-model:open="stravaOpen" />
   </div>
 </template>
