@@ -104,6 +104,22 @@ interface TokenResponse {
   athlete?: StravaAthlete
 }
 
+/** Turn a Strava error response into a human-readable Error. The one every new
+ * developer hits: apps are "Inactive" until the owning account has an active
+ * Strava subscription (Developer Program Standard Tier requirement). */
+async function httpError(res: Response, fallback: string): Promise<Error> {
+  try {
+    const body = await res.clone().json()
+    const e = body?.errors?.[0]
+    if (e?.resource === "Application" && e?.code === "Inactive")
+      return new Error("Your Strava API app is inactive — Strava requires a subscription on the app owner's account. Reactivate it at strava.com/settings/api.")
+    if (typeof body?.message === "string" && body.message) return new Error(`${fallback} — ${body.message}.`)
+  } catch {
+    // body wasn't JSON — fall through to the generic message
+  }
+  return new Error(`${fallback} (${res.status}).`)
+}
+
 async function tokenRequest(params: Record<string, string>): Promise<TokenResponse> {
   if (!CLIENT_ID || !CLIENT_SECRET) throw new Error("Strava isn't configured — set VITE_STRAVA_CLIENT_ID and VITE_STRAVA_CLIENT_SECRET.")
   const res = await fetch("https://www.strava.com/oauth/token", {
@@ -111,7 +127,7 @@ async function tokenRequest(params: Record<string, string>): Promise<TokenRespon
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: CLIENT_ID, client_secret: CLIENT_SECRET, ...params }),
   })
-  if (!res.ok) throw new Error(`Strava sign-in failed (${res.status}).`)
+  if (!res.ok) throw await httpError(res, "Strava sign-in failed")
   return res.json()
 }
 
@@ -178,7 +194,7 @@ async function api<T>(path: string): Promise<T> {
     throw new Error("Strava session expired — connect again.")
   }
   if (res.status === 429) throw new Error("Strava rate limit reached — try again in a few minutes.")
-  if (!res.ok) throw new Error(`Strava request failed (${res.status}).`)
+  if (!res.ok) throw await httpError(res, "Strava request failed")
   return res.json()
 }
 
