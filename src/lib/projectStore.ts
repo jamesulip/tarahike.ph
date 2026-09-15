@@ -25,6 +25,7 @@ export interface StoredProject {
   gpxName: string
   presetIdx: number
   presetKey?: string // stable preset identity ("manual" incl.) — records saved before Relive/Strava lack it
+  basemapKey?: string // map style key ("clarity" | "topo" | "carto" | "osm") — records saved before the picker lack it
   media: RouteMedia[]
   timelineKey: string | null // useKeyframes' initializedFor — null = editor never opened
   keyframes: Keyframe[]

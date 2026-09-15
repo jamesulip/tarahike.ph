@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>tarahike.ph — Desktop redesign (sample)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bitter:wght@400;500;600;700&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    /* ---- Cinematic Route base channels (H S% L%) — from src/style.css ---- */
+    --cream-100: 45 40% 91%;
+    --cream-200: 42 32% 85%;
+    --cream-300: 38 28% 80%;
+    --cream-back: 45 15% 88%;
+    --forest-900: 140 22% 12%;
+    --forest-ink: 150 22% 9%;
+    --stone-500: 35 14% 38%;
+    --terracotta-500: 16 58% 45%;
+    --terracotta-050: 38 50% 95%;
+    --danger-500: 6 55% 49%;
+
+    --background: hsl(var(--cream-100));
+    --foreground: hsl(var(--forest-900));
+    --card: hsl(var(--cream-100));
+    --primary: hsl(var(--terracotta-500));
+    --primary-foreground: hsl(var(--terracotta-050));
+    --muted: hsl(var(--cream-200));
+    --muted-foreground: hsl(var(--stone-500));
+    --border: hsl(var(--cream-300));
+    --surface-inverse: hsl(var(--forest-ink));
+
+    --font-sans: 'Work Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-serif: 'Bitter', Georgia, serif;
+
+    --radius: 12px;
+    --shadow-card: 0 12px 32px -8px rgba(0, 0, 0, 0.35);
+    --shadow-panel: 0 1px 0 hsl(var(--cream-300)), 0 8px 24px -16px rgba(0,0,0,.25);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--font-sans);
+    background:
+      radial-gradient(1200px 600px at 80% -10%, hsl(var(--terracotta-500) / 0.06), transparent 60%),
+      hsl(var(--cream-back));
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.5;
+  }
+
+  .serif { font-family: var(--font-serif); }
+  .micro { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground); font-weight: 600; }
+
+  /* ---------- page frame ---------- */
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 28px 24px 64px; }
+
+  .doc-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 22px; flex-wrap: wrap; }
+  .doc-head h1 { font-family: var(--font-serif); font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
+  .doc-head p { color: var(--muted-foreground); font-size: 14px; margin-top: 4px; max-width: 560px; }
+  .pill { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color: var(--primary);
+          background: hsl(var(--terracotta-500) / 0.10); border:1px solid hsl(var(--terracotta-500) / 0.25);
+          padding:5px 11px; border-radius: 999px; }
+
+  .section-label { display:flex; align-items:center; gap:10px; margin: 40px 0 14px; }
+  .section-label .n { font-family: var(--font-serif); font-size: 13px; font-weight:700; color: var(--primary);
+        width:24px; height:24px; display:grid; place-items:center; border:1.5px solid hsl(var(--terracotta-500) / .4); border-radius:8px;}
+  .section-label h2 { font-family: var(--font-serif); font-size: 17px; font-weight: 600; }
+  .section-label span { color: var(--muted-foreground); font-size: 13px; }
+  .section-label .rule { flex:1; height:1px; background: var(--border); }
+
+  /* ================= APP SHELL (desktop editor) ================= */
+  .app {
+    background: hsl(var(--cream-100));
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+
+  /* top bar */
+  .topbar { display:flex; align-items:center; gap:16px; padding: 0 16px; height: 56px;
+            background: hsl(var(--cream-100)); border-bottom: 1px solid var(--border); }
+  .brand { display:flex; align-items:center; gap:9px; font-family:var(--font-serif); font-weight:700; font-size:15px; }
+  .brand .mark { width:26px; height:26px; border-radius:8px; background: var(--primary); color: var(--primary-foreground);
+                 display:grid; place-items:center; box-shadow: 0 2px 8px hsl(var(--terracotta-500)/.4); }
+  .brand .mark svg { width:15px; height:15px; }
+  .crumbs { display:flex; align-items:center; gap:8px; color: var(--muted-foreground); font-size:13px; }
+  .crumbs b { color: var(--foreground); font-weight:600; }
+  .crumbs .sep { opacity:.5; }
+  .steps { display:flex; gap:2px; margin-left:6px; background: hsl(var(--cream-200)); padding:3px; border-radius:10px; }
+  .steps button { border:0; background:transparent; font-family:var(--font-sans); font-size:12.5px; font-weight:600;
+                  color: var(--muted-foreground); padding:6px 13px; border-radius:8px; cursor:pointer; }
+  .steps button.active { background: hsl(var(--cream-100)); color: var(--foreground); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .topbar .spacer { flex:1; }
+  .btn { font-family:var(--font-sans); font-weight:600; font-size:13px; border-radius:10px; padding:8px 14px; cursor:pointer;
+         border:1px solid var(--border); background: hsl(var(--cream-100)); color: var(--foreground); display:inline-flex; align-items:center; gap:7px; }
+  .btn svg { width:15px; height:15px; }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted-foreground); }
+  .btn.primary { background: var(--primary); color: var(--primary-foreground); border-color: transparent;
+                 box-shadow: 0 3px 12px hsl(var(--terracotta-500)/.35); }
+
+  /* body grid: left rail | canvas | right inspector */
+  .editor { display:grid; grid-template-columns: 264px 1fr 300px; height: 620px; }
+
+  .rail { border-right:1px solid var(--border); background: hsl(var(--cream-100)); display:flex; flex-direction:column; min-height:0; }
+  .rail .tabs { display:flex; padding:10px 12px 0; gap:4px; }
+  .rail .tabs button { flex:1; border:0; background:transparent; font-family:var(--font-sans); font-size:12px; font-weight:600;
+                       color: var(--muted-foreground); padding:8px 6px; border-radius:8px 8px 0 0; cursor:pointer; }
+  .rail .tabs button.active { color: var(--foreground); background: hsl(var(--cream-200)/.6); }
+  .rail .scroll { overflow:auto; padding: 12px; flex:1; }
+  .rail .grp-title { display:flex; justify-content:space-between; align-items:center; margin: 4px 2px 10px; }
+
+  /* media list */
+  .media-item { display:flex; gap:10px; align-items:center; padding:8px; border-radius:10px; cursor:pointer; }
+  .media-item:hover { background: hsl(var(--cream-200)/.6); }
+  .media-item.sel { background: hsl(var(--terracotta-500)/.10); box-shadow: inset 0 0 0 1px hsl(var(--terracotta-500)/.3); }
+  .thumb { width:46px; height:46px; border-radius:8px; flex:none; overflow:hidden; position:relative;
+           background: linear-gradient(135deg, hsl(140 25% 30%), hsl(150 30% 18%)); }
+  .thumb.ter { background: linear-gradient(135deg, hsl(28 45% 55%), hsl(16 55% 38%)); }
+  .thumb.sky { background: linear-gradient(160deg, hsl(205 45% 62%), hsl(150 30% 40%)); }
+  .thumb .badge { position:absolute; bottom:3px; right:3px; background: rgba(0,0,0,.6); color:#fff; font-size:9px;
+                  padding:1px 4px; border-radius:4px; display:flex; align-items:center; gap:2px; }
+  .media-item .meta { min-width:0; flex:1; }
+  .media-item .meta .nm { font-size:12.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .media-item .meta .sub { font-size:11px; color: var(--muted-foreground); }
+  .warn-dot { color: var(--danger-500); }
+
+  .drop { border:1.5px dashed var(--border); border-radius:12px; padding:16px; text-align:center; color:var(--muted-foreground);
+          font-size:12px; margin-top:8px; }
+  .drop b { color: var(--foreground); display:block; font-size:12.5px; margin-bottom:2px; }
+
+  /* ---- canvas / map ---- */
+  .canvas-col { position:relative; background: #0d1512; overflow:hidden; display:flex; flex-direction:column; min-width:0; }
+  .stage { position:relative; flex:1; overflow:hidden; }
+  .map {
+    position:absolute; inset:0;
+    background:
+      radial-gradient(120% 90% at 30% 10%, hsl(95 22% 42%), transparent 55%),
+      radial-gradient(90% 80% at 78% 80%, hsl(140 28% 22%), transparent 55%),
+      linear-gradient(160deg, hsl(110 20% 38%), hsl(150 30% 16%));
+  }
+  .map::after { /* fake terrain texture */
+    content:""; position:absolute; inset:0; opacity:.5; mix-blend-mode:overlay;
+    background:
+      repeating-linear-gradient(58deg, rgba(255,255,255,.05) 0 2px, transparent 2px 22px),
+      repeating-linear-gradient(-32deg, rgba(0,0,0,.10) 0 3px, transparent 3px 30px);
+  }
+  .frame-guide { position:absolute; inset:44px 60px; border:1px solid rgba(255,255,255,.35);
+                 border-radius:6px; box-shadow: 0 0 0 100vmax rgba(8,12,10,.35); pointer-events:none; }
+  .frame-badge { position:absolute; top:44px; left:60px; transform: translateY(-130%);
+                 background: rgba(0,0,0,.5); color:#fff; font-size:11px; font-weight:600; padding:3px 8px; border-radius:6px; }
+
+  .route-svg { position:absolute; inset:0; width:100%; height:100%; }
+  .marker { position:absolute; width:16px; height:16px; border-radius:50%; background: hsl(24 90% 55%);
+            border:2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.5); transform: translate(-50%,-50%); }
+
+  /* overlay widgets drawn on the map (matches OverlayLayer) */
+  .ov { position:absolute; color:#fff; }
+  .ov.elev { left:60px; bottom:56px; width:280px; }
+  .ov.elev .lbl { font-size:11px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; opacity:.8; margin-bottom:4px; }
+  .stat-row { position:absolute; right:60px; top:56px; display:flex; flex-direction:column; gap:8px; align-items:flex-end; }
+  .stat { background: rgba(12,18,15,.55); backdrop-filter: blur(8px); border:1px solid rgba(255,255,255,.18);
+          border-radius:12px; padding:8px 12px; min-width:112px; text-align:right; }
+  .stat .k { font-size:10px; letter-spacing:.08em; text-transform:uppercase; opacity:.7; }
+  .stat .v { font-family:var(--font-serif); font-size:19px; font-weight:600; line-height:1.1; }
+
+  /* transport bar under canvas */
+  .transport { height:52px; background: hsl(150 20% 11%); border-top:1px solid rgba(255,255,255,.08);
+               display:flex; align-items:center; gap:14px; padding: 0 16px; color:#fff; }
+  .transport .icon-btn { width:34px; height:34px; border-radius:9px; border:1px solid rgba(255,255,255,.14);
+        background: rgba(255,255,255,.06); color:#fff; display:grid; place-items:center; cursor:pointer; }
+  .transport .icon-btn.play { background: var(--primary); border-color:transparent; width:38px; height:38px; box-shadow:0 3px 12px hsl(var(--terracotta-500)/.5); }
+  .transport .icon-btn svg { width:16px; height:16px; }
+  .tc { font-variant-numeric: tabular-nums; font-size:13px; font-weight:600; opacity:.9; }
+  .transport .spacer { flex:1; }
+  .chip { font-size:11.5px; font-weight:600; color:#fff; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.14);
+          padding:5px 10px; border-radius:8px; display:flex; gap:6px; align-items:center; }
+
+  /* ---- right inspector ---- */
+  .inspector { border-left:1px solid var(--border); background: hsl(var(--cream-100)); overflow:auto; }
+  .insp-sec { padding:16px; border-bottom:1px solid var(--border); }
+  .insp-sec h3 { font-family:var(--font-serif); font-size:14px; font-weight:600; margin-bottom:12px; display:flex; align-items:center; gap:8px; }
+  .field { margin-bottom:12px; }
+  .field label { display:block; font-size:11px; font-weight:600; letter-spacing:.05em; text-transform:uppercase;
+                 color: var(--muted-foreground); margin-bottom:6px; }
+  .range { height:6px; border-radius:999px; background: hsl(var(--cream-300)); position:relative; }
+  .range .fill { position:absolute; left:0; top:0; bottom:0; border-radius:999px; background: var(--primary); }
+  .range .knob { position:absolute; top:50%; width:15px; height:15px; border-radius:50%; background:#fff;
+                 border:2px solid var(--primary); transform: translate(-50%,-50%); box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  .field .val { float:right; font-size:12px; font-weight:600; color: var(--foreground); font-variant-numeric: tabular-nums; }
+  .seg { display:flex; gap:4px; background: hsl(var(--cream-200)); padding:3px; border-radius:9px; }
+  .seg button { flex:1; border:0; background:transparent; font-family:var(--font-sans); font-size:12px; font-weight:600;
+                color: var(--muted-foreground); padding:6px; border-radius:7px; cursor:pointer; }
+  .seg button.active { background: hsl(var(--cream-100)); color: var(--foreground); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+  .preset-grid { display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
+  .preset { border:1px solid var(--border); border-radius:10px; padding:10px; cursor:pointer; background: hsl(var(--cream-100)); }
+  .preset:hover { border-color: hsl(var(--terracotta-500)/.5); }
+  .preset.sel { border-color: var(--primary); background: hsl(var(--terracotta-500)/.08); box-shadow: inset 0 0 0 1px hsl(var(--terracotta-500)/.4); }
+  .preset .pi { width:28px; height:28px; border-radius:8px; background: hsl(var(--cream-200)); display:grid; place-items:center; margin-bottom:7px; color: var(--primary); }
+  .preset.sel .pi { background: var(--primary); color: var(--primary-foreground); }
+  .preset .pi svg { width:16px; height:16px; }
+  .preset .pn { font-size:12.5px; font-weight:600; }
+  .preset .pt { font-size:10px; letter-spacing:.06em; text-transform:uppercase; color: var(--muted-foreground); }
+
+  /* ---- timeline (compact NLE) ---- */
+  .timeline { border-top:1px solid var(--border); background: hsl(var(--cream-100)); padding: 8px 12px 10px; }
+
+  /* single slim toolbar row */
+  .tl-bar { display:flex; align-items:center; gap:10px; height:32px; margin-bottom:6px; }
+  .tl-bar .title { font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color: var(--muted-foreground); }
+  .tl-bar .count { font-size:11.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+  .tl-bar .spacer { flex:1; }
+  .tl-bar .grp { display:flex; align-items:center; gap:2px; background: hsl(var(--cream-200)); border-radius:8px; padding:2px; }
+  .tl-bar .tc { font-size:11.5px; font-weight:600; font-variant-numeric: tabular-nums; padding:0 6px; color: var(--foreground); }
+  .ibtn { width:26px; height:26px; border-radius:7px; border:0; background:transparent; color: var(--muted-foreground);
+          display:grid; place-items:center; cursor:pointer; }
+  .ibtn:hover { background: hsl(var(--cream-100)); color: var(--foreground); }
+  .ibtn.on { background: hsl(var(--terracotta-500)/.14); color: var(--primary); }
+  .ibtn svg { width:14px; height:14px; }
+  .ibtn.text { width:auto; padding:0 10px; gap:6px; font-size:12px; font-weight:600; }
+  .ibtn.accent { background: var(--primary); color: var(--primary-foreground); }
+  .ibtn.accent:hover { background: var(--primary); filter: brightness(1.05); }
+  .zoom-lvl { font-size:11px; font-weight:600; color: var(--muted-foreground); min-width:34px; text-align:center; font-variant-numeric: tabular-nums; }
+
+  /* body = fixed gutter + lanes; one shared playhead */
+  .tl-body { display:grid; grid-template-columns: 96px 1fr; }
+  .tl-gutter { display:flex; flex-direction:column; }
+  .tl-gutter .g-ruler { height:18px; }
+  .tl-gutter .g-lane { flex:1; display:flex; align-items:center; gap:6px; padding-right:8px; }
+  .g-lane .lname { font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color: var(--muted-foreground); flex:1; display:flex; align-items:center; gap:6px; }
+  .g-lane .lname svg { width:13px; height:13px; color: var(--primary); }
+  .g-lane .tgl { width:20px; height:20px; border-radius:6px; border:0; background:transparent; color: var(--muted-foreground);
+        display:grid; place-items:center; cursor:pointer; }
+  .g-lane .tgl:hover { background: hsl(var(--cream-200)); color: var(--foreground); }
+  .g-lane .tgl svg { width:12px; height:12px; }
+
+  .tl-lanes { position:relative; }
+  .ruler { position:relative; height:18px; border-bottom:1px solid var(--border); }
+  .ruler .tick { position:absolute; top:2px; font-size:10px; color: var(--muted-foreground); transform: translateX(-50%); font-variant-numeric: tabular-nums; }
+  .ruler .tick::after { content:""; position:absolute; left:50%; bottom:-4px; width:1px; height:4px; background: var(--border); }
+
+  .lane { position:relative; border-bottom:1px solid var(--border); }
+  .lane.camera { height:38px; }
+  .lane.media { height:34px; }
+  .lane .prog { position:absolute; top:0; bottom:0; left:0; background: hsl(var(--terracotta-500)/.08); }
+
+  /* shared playhead across ruler + both lanes */
+  .playhead { position:absolute; top:0; bottom:0; width:2px; background: var(--primary); z-index:6; pointer-events:none; }
+  .playhead .head { position:absolute; top:-1px; left:50%; transform:translateX(-50%);
+        background: var(--primary); color: var(--primary-foreground); font-size:10px; font-weight:700;
+        padding:1px 5px; border-radius:4px; font-variant-numeric: tabular-nums; white-space:nowrap; }
+
+  .kf { position:absolute; top:50%; width:14px; height:14px; transform: translate(-50%,-50%) rotate(45deg);
+        background: hsl(var(--cream-100)); border:2px solid var(--primary); border-radius:3px; cursor:grab; z-index:3; }
+  .kf:hover { background: hsl(var(--terracotta-500)/.2); }
+  .kf.sel { background: var(--primary); box-shadow: 0 0 0 3px hsl(var(--terracotta-500)/.25); z-index:4; }
+  .kf.poi::after { content:""; position:absolute; inset:-6px; } /* larger hit area */
+
+  .mediadot { position:absolute; top:50%; transform: translateY(-50%); height:24px; border-radius:6px; overflow:hidden;
+        border:1.5px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); display:flex; align-items:center; cursor:grab; }
+  .mediadot .mini { width:30px; height:100%; flex:none; }
+  .mediadot .dwell { font-size:9.5px; font-weight:600; padding:0 6px; white-space:nowrap; color: var(--foreground); }
+
+  /* ================= dashboard mock ================= */
+  .dash { background: hsl(var(--cream-100)); border:1px solid var(--border); border-radius:16px; box-shadow: var(--shadow-card); overflow:hidden; }
+  .dash-body { display:grid; grid-template-columns: 220px 1fr; min-height: 460px; }
+  .dash-nav { border-right:1px solid var(--border); padding:18px 14px; }
+  .dash-nav .navitem { display:flex; gap:10px; align-items:center; padding:9px 11px; border-radius:9px; font-size:13px; font-weight:600;
+        color: var(--muted-foreground); cursor:pointer; }
+  .dash-nav .navitem svg { width:16px; height:16px; }
+  .dash-nav .navitem.active { background: hsl(var(--terracotta-500)/.10); color: var(--primary); }
+  .dash-main { padding: 22px 24px; }
+  .dash-main .h { display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; }
+  .dash-main .h h3 { font-family:var(--font-serif); font-size:20px; font-weight:600; }
+  .proj-grid { display:grid; grid-template-columns: repeat(3, 1fr); gap:16px; }
+  .proj { border:1px solid var(--border); border-radius:14px; overflow:hidden; background: hsl(var(--cream-100)); cursor:pointer; transition: transform .12s, box-shadow .12s;}
+  .proj:hover { transform: translateY(-2px); box-shadow: var(--shadow-card); }
+  .proj .cover { height:112px; position:relative; }
+  .proj .cover.a { background: linear-gradient(150deg, hsl(95 30% 45%), hsl(150 35% 20%)); }
+  .proj .cover.b { background: linear-gradient(150deg, hsl(30 45% 58%), hsl(16 55% 35%)); }
+  .proj .cover.c { background: linear-gradient(150deg, hsl(205 40% 55%), hsl(150 30% 30%)); }
+  .proj .cover svg { position:absolute; inset:0; width:100%; height:100%; }
+  .proj .cover .dur { position:absolute; bottom:8px; right:8px; background:rgba(0,0,0,.55); color:#fff; font-size:10px; font-weight:600; padding:2px 7px; border-radius:6px; }
+  .proj .info { padding:12px 13px; }
+  .proj .info .t { font-size:13.5px; font-weight:600; }
+  .proj .info .s { font-size:11.5px; color: var(--muted-foreground); margin-top:2px; display:flex; gap:10px; }
+  .proj.new { border-style:dashed; display:grid; place-items:center; color: var(--muted-foreground); min-height:200px; }
+  .proj.new .plus { width:44px; height:44px; border-radius:50%; background: hsl(var(--terracotta-500)/.12); color:var(--primary);
+        display:grid; place-items:center; margin-bottom:10px; }
+
+  .note { font-size:12px; color: var(--muted-foreground); margin-top:10px; display:flex; gap:8px; align-items:flex-start; }
+  .note svg { width:15px; height:15px; flex:none; margin-top:1px; color: var(--primary); }
+
+  .foot { margin-top:48px; padding-top:20px; border-top:1px solid var(--border); color: var(--muted-foreground); font-size:12.5px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="doc-head">
+    <div>
+      <div class="pill">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20"/></svg>
+        Sample only — not wired into the app
+      </div>
+      <h1 class="serif" style="margin-top:12px;">tarahike.ph — Desktop / web redesign</h1>
+      <p>A concept for taking the mobile-first flow to a widescreen editing workspace. Same “Cinematic Route” tokens (terracotta&nbsp;/&nbsp;cream&nbsp;/&nbsp;forest, Work&nbsp;Sans&nbsp;+&nbsp;Bitter), re-laid-out for a mouse, a big canvas, and side-by-side panels.</p>
+    </div>
+    <div style="display:flex; gap:10px;">
+      <div class="btn ghost">Light</div>
+      <div class="btn">Open in Figma-style view</div>
+    </div>
+  </div>
+
+  <!-- ===================== 1. EDITOR WORKSPACE ===================== -->
+  <div class="section-label">
+    <span class="n">1</span>
+    <h2 class="serif">Editor workspace</h2>
+    <span>media rail · live cinematic canvas · camera inspector · full-width timeline</span>
+    <div class="rule"></div>
+  </div>
+
+  <div class="app">
+    <!-- top bar -->
+    <div class="topbar">
+      <div class="brand">
+        <span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg></span>
+        tarahike
+      </div>
+      <div class="crumbs">
+        <span>Projects</span><span class="sep">/</span><b>Ridge Loop</b>
+      </div>
+      <div class="steps">
+        <button>Preview</button>
+        <button class="active">Editor</button>
+        <button>Export</button>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a4 4 0 0 1 0 8h-1"/></svg>Undo</button>
+      <button class="btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>Save draft</button>
+      <button class="btn primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>Export MP4</button>
+    </div>
+
+    <!-- editor grid -->
+    <div class="editor">
+
+      <!-- LEFT RAIL: media + keyframes -->
+      <aside class="rail">
+        <div class="tabs">
+          <button class="active">Media</button>
+          <button>Keyframes</button>
+          <button>Route</button>
+        </div>
+        <div class="scroll">
+          <div class="grp-title"><span class="micro">6 photos · 1 video</span><span class="micro" style="color:var(--primary)">+ Add</span></div>
+
+          <div class="media-item sel">
+            <div class="thumb sky"><span class="badge">0:42</span></div>
+            <div class="meta"><div class="nm">summit_ridge.jpg</div><div class="sub">4.2 km · +540 m</div></div>
+          </div>
+          <div class="media-item">
+            <div class="thumb ter"></div>
+            <div class="meta"><div class="nm">saddle_view.jpg</div><div class="sub">5.8 km · +610 m</div></div>
+          </div>
+          <div class="media-item">
+            <div class="thumb"><span class="badge"><svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>0:11</span></div>
+            <div class="meta"><div class="nm">descent_clip.mp4</div><div class="sub">7.1 km · −220 m</div></div>
+          </div>
+          <div class="media-item">
+            <div class="thumb ter"></div>
+            <div class="meta"><div class="nm">trailhead.jpg</div><div class="sub">0.3 km · +20 m</div></div>
+          </div>
+          <div class="media-item">
+            <div class="thumb"></div>
+            <div class="meta"><div class="nm">forest_path.jpg</div><div class="sub" style="display:flex;align-items:center;gap:5px;"><span class="warn-dot">●</span> couldn’t place</div></div>
+          </div>
+
+          <div class="drop">
+            <b>Drop photos or video</b>
+            JPG places by EXIF GPS, else capture time
+          </div>
+        </div>
+      </aside>
+
+      <!-- CENTER: canvas + transport -->
+      <section class="canvas-col">
+        <div class="stage">
+          <div class="map"></div>
+          <div class="frame-guide"></div>
+          <div class="frame-badge">9:16 frame</div>
+
+          <!-- route -->
+          <svg class="route-svg" viewBox="0 0 800 560" preserveAspectRatio="none">
+            <path d="M120 470 C 200 420, 210 300, 300 270 S 430 250, 470 180 S 560 90, 640 130"
+                  fill="none" stroke="rgba(0,0,0,.35)" stroke-width="8" stroke-linecap="round"/>
+            <path d="M120 470 C 200 420, 210 300, 300 270 S 430 250, 470 180 S 560 90, 640 130"
+                  fill="none" stroke="#c1552e" stroke-width="4" stroke-linecap="round"/>
+          </svg>
+          <div class="marker" style="left:58.5%; top:32%;"></div>
+
+          <!-- overlay widgets -->
+          <div class="ov elev">
+            <div class="lbl">Elevation</div>
+            <svg width="280" height="70" viewBox="0 0 280 70">
+              <defs><linearGradient id="eg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(255,255,255,.35)"/><stop offset="1" stop-color="rgba(255,255,255,0)"/></linearGradient></defs>
+              <path d="M0 60 L30 52 L70 40 L110 22 L150 12 L190 26 L230 44 L280 58 L280 70 L0 70 Z" fill="url(#eg)"/>
+              <path d="M0 60 L30 52 L70 40 L110 22 L150 12 L190 26 L230 44 L280 58" fill="none" stroke="#fff" stroke-width="2"/>
+              <circle cx="150" cy="12" r="4" fill="hsl(24 90% 55%)" stroke="#fff" stroke-width="1.5"/>
+            </svg>
+          </div>
+
+          <div class="stat-row">
+            <div class="stat"><div class="k">Distance</div><div class="v">6.2 km</div></div>
+            <div class="stat"><div class="k">Elevation</div><div class="v">1 610 m</div></div>
+            <div class="stat"><div class="k">Grade</div><div class="v">+8.4 %</div></div>
+          </div>
+        </div>
+
+        <!-- transport -->
+        <div class="transport">
+          <button class="icon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 19 2 12l9-7v14z"/><path d="M22 19l-9-7 9-7v14z"/></svg></button>
+          <button class="icon-btn play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+          <button class="icon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 19l9-7-9-7v14z"/><path d="M2 19l9-7-9-7v14z"/></svg></button>
+          <span class="tc">0:14 / 0:38</span>
+          <div class="spacer"></div>
+          <span class="chip"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Follow</span>
+          <span class="chip">1.0× speed</span>
+          <span class="chip">30 fps · 1080×1920</span>
+        </div>
+      </section>
+
+      <!-- RIGHT: inspector -->
+      <aside class="inspector">
+        <div class="insp-sec">
+          <h3><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>Frame</h3>
+          <div class="field">
+            <label>Aspect ratio</label>
+            <div class="seg">
+              <button>Fit</button><button class="active">9:16</button><button>1:1</button><button>16:9</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="insp-sec">
+          <h3><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Camera preset</h3>
+          <div class="preset-grid">
+            <div class="preset sel">
+              <div class="pi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+              <div class="pn">Follow</div><div class="pt">Default</div>
+            </div>
+            <div class="preset">
+              <div class="pi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></div>
+              <div class="pn">First Person</div><div class="pt">POV</div>
+            </div>
+            <div class="preset">
+              <div class="pi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18"/></svg></div>
+              <div class="pn">Orbit</div><div class="pt">Feature</div>
+            </div>
+            <div class="preset">
+              <div class="pi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-9 4 18 3-9h4"/></svg></div>
+              <div class="pn">Relive</div><div class="pt">Chase</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="insp-sec">
+          <h3><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg>Selected keyframe</h3>
+          <div class="field"><span class="val">2.4 s</span><label>Time</label>
+            <div class="range"><div class="fill" style="width:34%"></div><div class="knob" style="left:34%"></div></div></div>
+          <div class="field"><span class="val">72°</span><label>Pitch</label>
+            <div class="range"><div class="fill" style="width:60%"></div><div class="knob" style="left:60%"></div></div></div>
+          <div class="field"><span class="val">1.4 km</span><label>Distance</label>
+            <div class="range"><div class="fill" style="width:45%"></div><div class="knob" style="left:45%"></div></div></div>
+          <div class="field"><span class="val">−138°</span><label>Bearing</label>
+            <div class="range"><div class="fill" style="width:38%"></div><div class="knob" style="left:38%"></div></div></div>
+          <button class="btn" style="width:100%; justify-content:center; margin-top:4px;">Recapture from map view</button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- TIMELINE (compact) -->
+    <div class="timeline">
+      <div class="tl-bar">
+        <span class="title">Timeline</span>
+        <span class="count">8 kf · 4 media</span>
+        <button class="ibtn text accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Keyframe</button>
+        <button class="ibtn" title="Split at playhead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M8 8 4 12l4 4M16 8l4 4-4 4"/></svg></button>
+        <button class="ibtn" title="Delete selected"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
+
+        <span class="spacer"></span>
+
+        <!-- transport, inline -->
+        <div class="grp">
+          <button class="ibtn" title="Previous keyframe"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h2v16H6zM20 4 9 12l11 8z"/></svg></button>
+          <button class="ibtn" title="Play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+          <button class="ibtn" title="Next keyframe"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 4h2v16h-2zM4 4l11 8L4 20z"/></svg></button>
+        </div>
+        <span class="tc">0:14 / 0:38</span>
+
+        <!-- snap + zoom -->
+        <button class="ibtn on" title="Snap to keyframes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v7a6 6 0 0 0 12 0V3M6 21h12"/></svg></button>
+        <div class="grp">
+          <button class="ibtn" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+          <span class="zoom-lvl">100%</span>
+          <button class="ibtn" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="ibtn" title="Fit to window"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
+        </div>
+      </div>
+
+      <div class="tl-body">
+        <!-- fixed lane gutter -->
+        <div class="tl-gutter">
+          <div class="g-ruler"></div>
+          <div class="g-lane">
+            <span class="lname"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>Camera</span>
+            <button class="tgl" title="Lock lane"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></button>
+          </div>
+          <div class="g-lane">
+            <span class="lname"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>Media</span>
+            <button class="tgl" title="Hide lane"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          </div>
+        </div>
+
+        <!-- lanes + shared playhead -->
+        <div class="tl-lanes">
+          <div class="ruler">
+            <span class="tick" style="left:1%">0:00</span>
+            <span class="tick" style="left:26%">0:10</span>
+            <span class="tick" style="left:52%">0:20</span>
+            <span class="tick" style="left:78%">0:30</span>
+            <span class="tick" style="left:98%">0:38</span>
+          </div>
+
+          <div class="lane camera">
+            <div class="prog" style="width:37%"></div>
+            <div class="kf" style="left:1%"></div>
+            <div class="kf" style="left:15%"></div>
+            <div class="kf sel" style="left:37%"></div>
+            <div class="kf" style="left:52%"></div>
+            <div class="kf" style="left:64%"></div>
+            <div class="kf" style="left:78%"></div>
+            <div class="kf" style="left:89%"></div>
+            <div class="kf" style="left:98%"></div>
+          </div>
+
+          <div class="lane media">
+            <div class="mediadot" style="left:10%; width:30px;"><div class="mini" style="background:linear-gradient(135deg,hsl(28 45% 55%),hsl(16 55% 38%))"></div></div>
+            <div class="mediadot" style="left:37%;"><div class="mini" style="background:linear-gradient(160deg,hsl(205 45% 62%),hsl(150 30% 40%))"></div><span class="dwell">2.5s</span></div>
+            <div class="mediadot" style="left:63%;"><div class="mini" style="background:linear-gradient(135deg,hsl(140 25% 30%),hsl(150 30% 18%))"></div><svg width="11" height="11" viewBox="0 0 24 24" fill="var(--muted-foreground)" style="margin:0 5px;"><path d="M8 5v14l11-7z"/></svg></div>
+            <div class="mediadot" style="left:85%; width:30px;"><div class="mini" style="background:linear-gradient(135deg,hsl(28 45% 55%),hsl(16 55% 38%))"></div></div>
+          </div>
+
+          <!-- one playhead spanning ruler + both lanes -->
+          <div class="playhead" style="left:37%"><span class="head">0:14</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+    <span>What changes for desktop: the mobile single-column editor becomes a three-pane workspace. Media browsing (left) and camera/keyframe controls (right) sit permanently beside a large 16:9 canvas instead of behind bottom sheets, and the timeline runs the full width with a dedicated media lane — closer to Premiere/DaVinci than a phone scrubber.</span>
+  </div>
+
+  <!-- ===================== 2. PROJECTS DASHBOARD ===================== -->
+  <div class="section-label">
+    <span class="n">2</span>
+    <h2 class="serif">Projects dashboard</h2>
+    <span>the home screen as a widescreen gallery + left nav</span>
+    <div class="rule"></div>
+  </div>
+
+  <div class="dash">
+    <div class="topbar">
+      <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg></span>tarahike</div>
+      <div class="spacer"></div>
+      <div class="btn" style="min-width:220px; justify-content:flex-start; color:var(--muted-foreground)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Search projects</div>
+      <button class="btn primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New project</button>
+    </div>
+    <div class="dash-body">
+      <nav class="dash-nav">
+        <div class="navitem active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>All projects</div>
+        <div class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/></svg>Recent</div>
+        <div class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>Exported</div>
+        <div class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</div>
+      </nav>
+      <div class="dash-main">
+        <div class="h">
+          <h3 class="serif">All projects</h3>
+          <div style="display:flex; gap:8px;">
+            <div class="btn ghost">Sort: Recent</div>
+            <div class="seg" style="width:80px;"><button class="active"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></button><button><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button></div>
+          </div>
+        </div>
+        <div class="proj-grid">
+          <div class="proj">
+            <div class="cover a"><svg viewBox="0 0 300 120" preserveAspectRatio="none"><path d="M20 95 C 80 70, 90 40, 150 45 S 250 25, 285 35" fill="none" stroke="#fff" stroke-width="2.5" opacity=".85"/></svg><span class="dur">0:38</span></div>
+            <div class="info"><div class="t">Ridge Loop</div><div class="s"><span>6.2 km</span><span>+1 610 m</span><span>7 media</span></div></div>
+          </div>
+          <div class="proj">
+            <div class="cover b"><svg viewBox="0 0 300 120" preserveAspectRatio="none"><path d="M15 60 C 70 90, 110 30, 160 70 S 250 90, 288 55" fill="none" stroke="#fff" stroke-width="2.5" opacity=".85"/></svg><span class="dur">1:12</span></div>
+            <div class="info"><div class="t">Coastal Traverse</div><div class="s"><span>14.8 km</span><span>+320 m</span><span>12 media</span></div></div>
+          </div>
+          <div class="proj">
+            <div class="cover c"><svg viewBox="0 0 300 120" preserveAspectRatio="none"><path d="M25 90 C 90 80, 120 20, 180 40 S 260 80, 285 60" fill="none" stroke="#fff" stroke-width="2.5" opacity=".85"/></svg><span class="dur">0:54</span></div>
+            <div class="info"><div class="t">Volcano Summit</div><div class="s"><span>9.4 km</span><span>+2 040 m</span><span>9 media</span></div></div>
+          </div>
+          <div class="proj new">
+            <div class="plus"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>
+            <div style="font-size:13px; font-weight:600; color:var(--foreground)">New project</div>
+            <div style="font-size:11.5px;">Import a GPX to start</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>tarahike.ph — desktop redesign concept · sample mockup, static HTML</span>
+    <span>Cinematic Route tokens · Work Sans + Bitter · terracotta / cream / forest</span>
+  </div>
+
+</div>
+</body>
+</html>

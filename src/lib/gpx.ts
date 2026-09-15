@@ -102,7 +102,10 @@ export function parseGpx(xml: string, name = "route"): GpxTrack {
 
   if (points.length === 0) throw new Error("No track points found in GPX file.")
   const cleaned = cleanTrack(points)
-  return { name, points: cleaned, bounds: computeBounds(cleaned) }
+  // Prefer the embedded track name (Strava imports and most exports carry one)
+  // over the filename fallback.
+  const trkName = doc.querySelector("trk > name")?.textContent?.trim()
+  return { name: trkName || name, points: cleaned, bounds: computeBounds(cleaned) }
 }
 
 /** Running haversine sum in metres; cum[0] = 0, length = points.length. */

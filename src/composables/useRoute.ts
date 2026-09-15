@@ -1,6 +1,7 @@
 import { reactive, ref } from "vue"
 import { alignByLocation, alignByTime, cumulativeDistances, parseGpx, type GpxTrack } from "@/lib/gpx"
 import { readExif } from "@/lib/exif"
+import { DEFAULT_BASEMAP, isBasemapKey, type BasemapKey } from "@/lib/basemap"
 import { clearActiveMediaBlobs, deleteMediaBlob, loadMediaBlob, saveMediaBlob } from "@/lib/projectStore"
 
 export interface RouteMedia {
@@ -18,6 +19,7 @@ export const track = ref<GpxTrack | null>(null)
 export const media = ref<RouteMedia[]>([])
 export const gpxError = ref<string | null>(null)
 export const presetIdx = ref(0) // selected camera preset, carried into the editor
+export const basemapKey = ref<BasemapKey>(DEFAULT_BASEMAP) // map style, shared by preview/editor/export
 export const gpxSource = ref<{ text: string; name: string } | null>(null) // raw GPX, kept for persistence
 
 let seq = 0
@@ -36,15 +38,16 @@ export async function importGpx(file: File) {
 }
 
 /** Rebuild route state from a persisted project (usePersistence, on startup). */
-export function hydrateRoute(gpxText: string, gpxName: string, savedMedia: RouteMedia[], savedPresetIdx: number) {
+export function hydrateRoute(gpxText: string, gpxName: string, savedMedia: RouteMedia[], savedPresetIdx: number, savedBasemap?: string) {
   track.value = parseGpx(gpxText, gpxName)
   gpxSource.value = { text: gpxText, name: gpxName }
   media.value = savedMedia.map((m) => ({ ...m, pauseSec: m.pauseSec ?? 3 }))
   presetIdx.value = savedPresetIdx
+  basemapKey.value = isBasemapKey(savedBasemap) ? savedBasemap : DEFAULT_BASEMAP // records saved before the picker lack it
   seq = savedMedia.reduce((max, m) => Math.max(max, m.id + 1), seq)
 }
 
-export async function addMedia(files: FileList) {
+export async function addMedia(files: FileList | File[]) {
   const t = track.value
   const cum = t ? cumulativeDistances(t.points) : []
   for (const f of Array.from(files)) {
